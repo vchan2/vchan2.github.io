@@ -14,7 +14,8 @@ h1{font-size:2.6rem;font-weight:800;margin:0;letter-spacing:-.03em}
 label{display:grid;font-size:.85rem}
 select,input,button{font:inherit;color:inherit;background:var(--cell);border:1px solid var(--line);border-radius:4px;padding:.35rem .5rem}
 button{cursor:pointer}
-#board{display:grid;gap:2px;margin:.75rem 0}
+#strikes{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#board{position:relative;display:grid;gap:2px;margin:.75rem 0}
 #board button{aspect-ratio:1;border:1px solid var(--line);border-radius:0;padding:0;min-width:0;font-size:min(7vw,2.2rem);font-weight:800;line-height:1}
 #board button.ok{box-shadow:inset 0 0 0 3px var(--turn);cursor:pointer}
 #board button:not(.ok){cursor:default}
@@ -24,6 +25,7 @@ button{cursor:pointer}
 dialog{background:var(--cell);color:var(--ink);border:3px solid var(--ink);border-radius:8px;text-align:center;padding:1.5rem 2rem;max-width:80vw}
 dialog::backdrop{background:#0009}
 #endText{font-size:1.8rem;margin:0}
+[aria-pressed=true]{outline:3px solid var(--ink)}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -40,9 +42,11 @@ dialog::backdrop{background:#0009}
 </div>
 <div class="row set" id="seats"></div>
 <div class="row"><label id="codeBox" hidden>Room code<input id="code" size="8" maxlength="6"></label><button id="start">Start game</button></div>
+<div class="row set" id="tools" hidden><button id="squareTool" aria-pressed="true">Edit squares</button><button id="starTool" aria-pressed="false">Edit stars</button><button id="autoStars">Reset stars</button></div>
 <div id="status" aria-live="polite">Choose your settings, then start.</div>
 <div id="board"></div>
 <dialog id="end"><h2 id="endText"></h2><p id="endNote"></p><button>See the board</button></dialog>
+<dialog id="ask"><p>Are you sure you wish to end this game?</p><div class="row" style="justify-content:center"><button id="keep" autofocus>Keep playing</button><button id="quit">End game</button></div></dialog>
 <details><summary>Rules</summary>
 <p>Your first mark goes on a star. After that, place on an empty square touching one of your own marks, diagonals included. Three of yours in a row puts you out, and so does having nowhere to play. The last side standing wins. If the board fills first, it’s a tie.</p>
 <p>With four players, A and B play against C and D in the order A, C, B, D. A player who is out stops playing, but their partner can still win for the team.</p>
@@ -51,7 +55,7 @@ dialog::backdrop{background:#0009}
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <script>
 const $=id=>document.getElementById(id);
-let S=null,peer=null,conns=[],hostConn=null,me=null,timer,shown=false,removed=new Set();
+let S=null,peer=null,conns=[],hostConn=null,me=null,timer,shown=false,removed=new Set(),myStars=null,tool='square';
 
 const team=p=>S.n4?(p<2?0:1):p;
 const mark=p=>(S.n4?['✕','✚','○','□']:['✕','○'])[p];
@@ -80,19 +84,36 @@ function findStars(h,n){
   }
   return picked;
 }
+function startSquares(){
+  const h=holes();
+  if($('shape').value==='custom'&&myStars)return [...myStars].filter(i=>!h[i]);
+  return findStars(h,+$('size').value).filter(i=>i!==undefined);
+}
+function editCell(i){
+  if(tool==='square'){
+    removed.delete(i)||removed.add(i);
+    myStars?.delete(i);
+  }else{
+    if(removed.has(i))return;
+    myStars??=new Set(startSquares());
+    myStars.delete(i)||myStars.add(i);
+  }
+  preview();
+}
 function preview(){
   reset();
-  const n=+$('size').value,edit=$('shape').value==='custom',h=holes(),b=$('board');
+  const n=+$('size').value,edit=$('shape').value==='custom',h=holes(),stars=startSquares(),b=$('board');
   b.style.gridTemplateColumns=`repeat(${n},1fr)`;
   b.replaceChildren(...h.map((gone,i)=>{
     const e=document.createElement('button');
     if(gone){e.style.opacity=edit?.2:0;e.textContent=edit?'+':'';}
+    else if(stars.includes(i)){e.textContent='★';e.className='star';}
     e.disabled=!edit;
-    e.setAttribute('aria-label',`Square ${i+1}, ${gone?'removed':'in play'}`);
-    e.onclick=()=>{removed.delete(i)||removed.add(i);preview();};
+    e.setAttribute('aria-label',`Square ${i+1}, ${gone?'removed':stars.includes(i)?'starting star':'in play'}`);
+    e.onclick=()=>editCell(i);
     return e;
   }));
-  $('status').textContent=edit?'Tap squares to remove or restore them, then start.':'Press Start game.';
+  $('status').textContent=!edit?'Stars mark the starting squares. Press Start game.':tool==='square'?'Tap squares to remove or restore them.':'Tap squares to add or remove stars.';
 }
 const current=()=>S.order[S.turn];
 
@@ -111,20 +132,27 @@ function legal(p){
 function losing(i,p){
   const n=S.size,r=i/n|0,c=i%n;
   const mine=q=>q!==null&&q>=0&&(S.share?team(q)===team(p):q===p);
-  return [[0,1],[1,0],[1,1],[1,-1]].some(([y,x])=>{
+  // every run of three or more through square i, as pairs of end squares
+  const found=[];
+  for(const [y,x] of [[0,1],[1,0],[1,1],[1,-1]]){
     let len=1;
-    for(const d of [1,-1])for(let k=1;;k++){
-      const a=r+y*k*d,b=c+x*k*d;
-      if(a<0||b<0||a>=n||b>=n||!mine(S.board[a*n+b]))break;
-      len++;
-    }
-    return len>=3;
-  });
+    const ends=[i,i];
+    [1,-1].forEach((d,side)=>{
+      for(let k=1;;k++){
+        const a=r+y*k*d,b=c+x*k*d;
+        if(a<0||b<0||a>=n||b>=n||!mine(S.board[a*n+b]))break;
+        ends[side]=a*n+b;
+        len++;
+      }
+    });
+    if(len>=3)found.push(ends);
+  }
+  return found.length?found:null;
 }
 
 function newGame(cfg){
   const n4=cfg.seats.length===4;
-  S={...cfg,n4,order:n4?[0,2,1,3]:[0,1],turn:0,board:cfg.holes.map(h=>h?-1:null),stars:findStars(cfg.holes,cfg.size),winner:null,first:cfg.seats.map(()=>false),out:cfg.seats.map(()=>false),over:null,note:''};
+  S={...cfg,n4,order:n4?[0,2,1,3]:[0,1],turn:0,board:cfg.holes.map(h=>h?-1:null),stars:cfg.stars,winner:null,lines:[],first:cfg.seats.map(()=>false),out:cfg.seats.map(()=>false),over:null,note:''};
 }
 function settle(){
   const alive=[...new Set(S.order.filter(p=>!S.out[p]).map(team))];
@@ -147,7 +175,8 @@ function nextTurn(){
 function play(i){
   const p=current();
   S.board[i]=p;S.first[p]=true;
-  if(losing(i,p)){S.out[p]=true;S.note=name(p)+' made three in a row and is out. ';}
+  const made=losing(i,p);
+  if(made){S.lines=[...S.lines,...made.map(ends=>({p,ends}))];S.out[p]=true;S.note=name(p)+' made three in a row and is out. ';}
   nextTurn();
 }
 function move(i){
@@ -171,9 +200,9 @@ function rate(side){
 }
 // try a move, score it, then undo it
 function attempt(i,fn){
-  const {turn,note,over,winner}=S,out=[...S.out],first=[...S.first];
+  const {turn,note,over,winner,lines}=S,out=[...S.out],first=[...S.first];
   try{play(i);return fn();}
-  finally{Object.assign(S,{turn,note,over,winner,out,first});S.board[i]=null;}
+  finally{Object.assign(S,{turn,note,over,winner,lines,out,first});S.board[i]=null;}
 }
 // alpha-beta search; opponents are assumed to work against this side
 function search(depth,lo,hi,side,end){
@@ -236,6 +265,11 @@ function render(){
     e.onclick=()=>{if(ok.includes(i))hostConn?hostConn.send({move:i}):move(i);};
     return e;
   }));
+  const at=i=>[i%S.size+.5,(i/S.size|0)+.5];
+  b.insertAdjacentHTML('beforeend',`<svg id="strikes" viewBox="0 0 ${S.size} ${S.size}" aria-hidden="true">${S.lines.map(({p,ends})=>{
+    const [x1,y1]=at(ends[0]),[x2,y2]=at(ends[1]);
+    return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="var(--${'abcd'[cls(p)[1]]})" stroke-width=".12" stroke-linecap="round"/>`;
+  }).join('')}</svg>`);
   const you=S.online&&me!==null?`You are ${name(me)}. `:'';
   $('status').textContent=you+S.note+(S.over||(waiting()?`Waiting for players. Room code: ${S.room}`:name(p)+(S.seats[p]!=='h'?' (computer) is thinking':' to play')));
   if(S.over&&!shown){
@@ -254,7 +288,7 @@ function reset(){
   $('board').replaceChildren();
 }
 function config(){
-  return {size:+$('size').value,holes:holes(),share:$('count').value==='4'&&!!$('share').value,seats:[...document.querySelectorAll('#seats select')].map(e=>e.value)};
+  return {size:+$('size').value,holes:holes(),stars:startSquares(),share:$('count').value==='4'&&!!$('share').value,seats:[...document.querySelectorAll('#seats select')].map(e=>e.value)};
 }
 function host(){
   const cfg=config(),seat=cfg.seats.indexOf('h');
@@ -302,6 +336,7 @@ function setup(){
   document.querySelectorAll('.set').forEach(e=>e.hidden=join);
   $('shareBox').hidden=join||!four;
   $('codeBox').hidden=!join;
+  $('tools').hidden=join||$('shape').value!=='custom';
   $('start').textContent=join?'Join game':'Start game';
 }
 function seats(){
@@ -314,17 +349,40 @@ function seats(){
 }
 $('mode').onchange=setup;
 $('end').onclick=()=>$('end').close();
-$('shape').onchange=preview;
-$('size').onchange=()=>{removed.clear();preview();};
-$('count').onchange=()=>{seats();setup();};
-$('start').onclick=()=>{
+function startGame(){
   const m=$('mode').value;
   if(m!=='join'&&holes().filter(h=>!h).length<12){$('status').textContent='Keep at least 12 squares in play.';return;}
+  if(m!=='join'&&startSquares().length<+$('count').value){$('status').textContent='Add at least one star for each player.';return;}
   reset();
   if(m!=='local'&&!window.Peer){$('status').textContent='Online play could not load. Check your connection and reload.';return;}
   if(m==='host')host();else if(m==='join')join();else{newGame(config());sync();}
-};
-seats();setup();
+}
+// run an action, checking first if it would end a game in progress
+let pending,cancelled,picked={shape:'square',size:'8'};
+function guard(action,cancel){
+  if(!S||S.over)return action();
+  pending=action;cancelled=cancel;$('ask').showModal();
+}
+function dismiss(){$('ask').close();cancelled?.();}
+$('keep').onclick=dismiss;
+$('ask').oncancel=()=>cancelled?.();
+$('quit').onclick=()=>{$('ask').close();pending();};
+$('start').onclick=()=>guard(startGame);
+for(const id of ['shape','size'])$(id).onchange=()=>guard(()=>{
+  if(id==='size'){removed.clear();myStars=null;}
+  picked[id]=$(id).value;setup();preview();
+},()=>$(id).value=picked[id]);
+function useTool(t){
+  guard(()=>{
+    tool=t;
+    for(const k of ['square','star'])$(k+'Tool').setAttribute('aria-pressed',k===t);
+    preview();
+  });
+}
+$('squareTool').onclick=()=>useTool('square');
+$('starTool').onclick=()=>useTool('star');
+$('autoStars').onclick=()=>guard(()=>{myStars=null;preview();});
+seats();setup();preview();
 </script>
 </body>
 </html>
