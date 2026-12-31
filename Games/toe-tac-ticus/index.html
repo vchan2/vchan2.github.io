@@ -348,6 +348,7 @@ function seats(){
   }));
 }
 $('mode').onchange=setup;
+$('count').onchange=()=>{seats();setup();};
 $('end').onclick=()=>$('end').close();
 function startGame(){
   const m=$('mode').value;
