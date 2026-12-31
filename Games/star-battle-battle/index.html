@@ -6,27 +6,29 @@
 <title>Star Battle Battle</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js"></script>
 <style>
-body{font-family:system-ui,sans-serif;background:#f5f7fb;color:#17213a;max-width:520px;margin:auto;padding:16px;text-align:center}
+body{font-family:system-ui,sans-serif;background:#f5f7fb;color:#17213a;max-width:700px;margin:auto;padding:12px;text-align:center}
 select,button,input{font:inherit;padding:6px 10px;margin:3px}
-#board{display:grid;aspect-ratio:1;border:3px solid #17213a;margin:12px 0}
-#board button{margin:0;padding:0;border:1px solid #b8c0d4;border-radius:0;background:#fff;font-size:clamp(18px,6vw,34px);min-width:0;min-height:0}
+#board{display:grid;aspect-ratio:1;border:3px solid #17213a;margin:12px 0;touch-action:manipulation}
+#board button{margin:0;padding:0;border:1px solid #b8c0d4;border-radius:0;background:#fff;line-height:1;min-width:0;min-height:0;overflow:hidden}
 #board button.no{background:#dde1ec}
 #board button.p1{color:#1558d6}
 #board button.p2{color:#d6336c}
+#board button.last{background:#ffe58a}
 #status{font-weight:700;min-height:1.5em}
 </style>
 </head>
 <body>
 <h1>Star Battle Battle</h1>
-<p>Take turns placing stars: one per row, column and cage, and no two touching, even diagonally. If you can't place a star, you lose.</p>
+<p id="rules"></p>
 <select id="mode">
   <option value="local">2 players, one device</option>
   <option value="cpu">Play the computer</option>
   <option value="online">Play online</option>
 </select>
-<select id="size"><option>6</option><option selected>8</option><option>10</option></select>
+<select id="stars"><option value="1">1★</option><option value="2">2★</option><option value="3">3★</option><option value="4">4★</option><option value="5">5★</option><option value="6">6★</option></select>
+<select id="size" aria-label="Board size"></select>
 <span id="cpuOpts" hidden>
-  <select id="level"><option value="easy">Easy</option><option value="hard">Hard</option></select>
+  <select id="level"><option value="easy">Easy</option><option value="hard">Hard</option><option value="expert">Expert</option></select>
   <select id="order"><option value="1">You go first</option><option value="2">Computer goes first</option></select>
 </span>
 <span id="net" hidden>
@@ -36,54 +38,125 @@ select,button,input{font:inherit;padding:6px 10px;margin:3px}
 </span>
 <button id="new">New game</button>
 <div id="status" aria-live="polite"></div>
+<div id="note"></div>
 <div id="board"></div>
 
 <script>
 const $=id=>document.getElementById(id);
-let n,cages,blocks,stars,avail,turn,peer,conn,me=0,timer;
+const SIZES={1:[6,8,10],2:[8,10,12],3:[11,14],4:[14,18],5:[17,21],6:[21,25]};
+let S,k,cages,owner,cnt,avail,turn,last,worker,timer,peer,conn,me=0;
 
-const bits=i=>1n<<BigInt(i);
-const list=m=>[...Array(n*n).keys()].filter(i=>m&bits(i));
-const rnd=a=>a[Math.random()*a.length|0];
+// Cells still legal after a star at m (cnt already includes that star)
+function after(av,m,cnt,S,k,cages){
+  const r=m/S|0,c=m%S,g=cages[m],fr=cnt[r]>=k,fc=cnt[S+c]>=k,fg=cnt[2*S+g]>=k;
+  return av.filter(i=>{
+    const a=i/S|0,b=i%S;
+    return !(Math.abs(a-r)<2&&Math.abs(b-c)<2)&&!(fr&&a===r)&&!(fc&&b===c)&&!(fg&&cages[i]===g);
+  });
+}
 
-// Seed cages from a legal full solution, then grow them randomly
+// Computer player, run in a background worker so the page never freezes
+function engine(){
+  onmessage=e=>{
+    const {S,k,cages,cnt,avail,level}=e.data;
+    const rnd=a=>a[Math.random()*a.length|0];
+    const za=[...Array(S*S)].map(()=>Math.random()*2**32|0);
+    const zb=[...Array(S*S)].map(()=>Math.random()*2**21|0);
+    const memo=new Map();
+    let deadline=Date.now()+(level==='expert'?8000:700),nodes=0;
+    const add=(m,d)=>{cnt[m/S|0]+=d;cnt[S+m%S]+=d;cnt[2*S+cages[m]]+=d};
+    const child=(av,m)=>{add(m,1);const x=after(av,m,cnt,S,k,cages);add(m,-1);return x};
+    // True if the player to move can force a win
+    function wins(av,a,b){
+      if(!av.length)return false;
+      const key=(b>>>0)*4294967296+(a>>>0);
+      let w=memo.get(key);
+      if(w!==undefined)return w;
+      if(++nodes%64===0&&(Date.now()>deadline||memo.size>2e6))throw 0;
+      const kids=av.map(m=>[m,child(av,m)]).sort((x,y)=>x[1].length-y[1].length);
+      w=kids.some(([m,c])=>{add(m,1);const r=!wins(c,a^za[m],b^zb[m]);add(m,-1);return r});
+      memo.set(key,w);
+      return w;
+    }
+    const kids=avail.map(m=>[m,child(avail,m)]).sort((x,y)=>x[1].length-y[1].length);
+    const done=(move,proof)=>postMessage({move,proof});
+    if(level==='easy')return done(rnd(avail));
+    if(!kids[0][1].length)return done(kids[0][0],'win');
+    if(avail.length<=(level==='expert'?160:60)){
+      const saved=cnt.slice();
+      try{
+        for(const [m,c] of kids){
+          add(m,1);const good=!wins(c,za[m],zb[m]);add(m,-1);
+          if(good)return done(m,'win');
+        }
+        return done(kids[kids.length-1][0],'loss');
+      }catch(err){saved.forEach((v,i)=>cnt[i]=v)}
+    }
+    if(level==='hard'){
+      const score=x=>x[1].length+Math.random()*4;
+      return done(kids.map(x=>[score(x),x[0]]).sort((x,y)=>x[0]-y[0])[0][1]);
+    }
+    // Expert, unsolved: play many random games after each move
+    deadline=Date.now()+4000;
+    const won=kids.map(()=>0),played=kids.map(()=>0);
+    for(let j=0;Date.now()<deadline;j=(j+1)%kids.length){
+      const [m,c]=kids[j],used=[m];
+      let av=c,mine=true;
+      add(m,1);
+      while(av.length){const x=rnd(av);add(x,1);used.push(x);av=after(av,x,cnt,S,k,cages);mine=!mine}
+      used.forEach(x=>add(x,-1));
+      played[j]++;if(mine)won[j]++;
+    }
+    let best=0,top=-1;
+    won.forEach((w,j)=>{const r=(w+1)/(played[j]+2);if(r>top){top=r;best=j}});
+    done(kids[best][0]);
+  };
+}
+
 function makeCages(){
-  let cols;
-  do{cols=[...Array(n).keys()].sort(()=>Math.random()-.5)}
-  while(cols.some((c,r)=>r&&Math.abs(c-cols[r-1])<2));
-  const g=Array(n*n).fill(-1);
-  cols.forEach((c,r)=>g[r*n+c]=r);
+  const g=Array(S*S).fill(-1),size=Array(S).fill(1),cells=[...Array(S*S).keys()];
+  if(k===1){
+    let cols;
+    do{cols=[...Array(S).keys()].sort(()=>Math.random()-.5)}
+    while(cols.some((c,r)=>r&&Math.abs(c-cols[r-1])<2));
+    cols.forEach((c,r)=>g[r*S+c]=r);
+  }else{
+    cells.sort(()=>Math.random()-.5).slice(0,S).forEach((i,v)=>g[i]=v);
+  }
   while(g.includes(-1)){
-    const opts=[];
+    let opts=[],min=Infinity;
     g.forEach((v,i)=>{
       if(v>=0)return;
-      const r=i/n|0,c=i%n;
-      for(const [a,b] of [[r-1,c],[r+1,c],[r,c-1],[r,c+1]])
-        if(a>=0&&a<n&&b>=0&&b<n&&g[a*n+b]>=0)opts.push([i,g[a*n+b]]);
+      const r=i/S|0,c=i%S;
+      for(const [a,b] of [[r-1,c],[r+1,c],[r,c-1],[r,c+1]]){
+        if(a<0||a>=S||b<0||b>=S||g[a*S+b]<0)continue;
+        const u=g[a*S+b],w=k===1?0:size[u]; // bigger boards: keep cages even
+        if(w<min){min=w;opts=[]}
+        if(w===min)opts.push([i,u]);
+      }
     });
-    const [i,v]=rnd(opts);g[i]=v;
+    const [i,u]=opts[Math.random()*opts.length|0];g[i]=u;size[u]++;
   }
   return g;
 }
 
-function start(size,g){
-  clearTimeout(timer);
-  n=size;cages=g;stars={};turn=1;
-  avail=(1n<<BigInt(n*n))-1n;
-  blocks=g.map((cg,i)=>{
-    let m=0n;const r=i/n|0,c=i%n;
-    g.forEach((o,j)=>{
-      const a=j/n|0,b=j%n;
-      if(a===r||b===c||o===cg||(Math.abs(a-r)<2&&Math.abs(b-c)<2))m|=bits(j);
-    });
-    return m;
-  });
+function stopCpu(){clearTimeout(timer);if(worker)worker.terminate();worker=null}
+
+function start(size,stars,g){
+  stopCpu();
+  S=size;k=stars;cages=g;turn=1;last=-1;
+  owner={};cnt=Array(3*S).fill(0);avail=[...Array(S*S).keys()];
+  $('note').textContent='';
+  $('rules').textContent=`Take turns placing stars: at most ${k} per row, column and cage, and no two touching, even diagonally. If you can't place a star, you lose.`;
   draw();cpuTurn();
 }
 
 function play(i){
-  if(!(avail&bits(i)))return false;
-  stars[i]=turn;avail&=~blocks[i];turn=3-turn;
+  if(!avail.includes(i))return false;
+  owner[i]=turn;last=i;
+  cnt[i/S|0]++;cnt[S+i%S]++;cnt[2*S+cages[i]]++;
+  avail=after(avail,i,cnt,S,k,cages);
+  turn=3-turn;
   draw();cpuTurn();
   return true;
 }
@@ -92,67 +165,64 @@ const isCpu=()=>$('mode').value==='cpu';
 const myTurn=()=>{
   const m=$('mode').value;
   if(m==='cpu')return turn===+$('order').value;
-  if(m==='online')return conn&&conn.open&&turn===me;
+  if(m==='online')return !!(conn&&conn.open)&&turn===me;
   return true;
 };
 
 function draw(){
-  const b=$('board');b.innerHTML='';
-  b.style.gridTemplate=`repeat(${n},1fr)/repeat(${n},1fr)`;
-  cages.forEach((cg,i)=>{
-    const e=document.createElement('button'),r=i/n|0,c=i%n,line='3px solid #17213a';
-    if(r&&cages[i-n]!==cg)e.style.borderTop=line;
-    if(c&&cages[i-1]!==cg)e.style.borderLeft=line;
-    if(stars[i]){e.textContent='★';e.className='p'+stars[i]}
-    else if(!(avail&bits(i)))e.className='no';
-    e.setAttribute('aria-label',`Row ${r+1}, column ${c+1}${stars[i]?', star':''}`);
+  const b=$('board'),legal=new Set(avail),line=`${S>12?2:3}px solid #17213a`;
+  b.innerHTML='';
+  b.style.gridTemplate=`repeat(${S},1fr)/repeat(${S},1fr)`;
+  b.style.fontSize=`calc(min(100vw - 30px, 700px) / ${S} * .7)`;
+  cages.forEach((g,i)=>{
+    const e=document.createElement('button'),r=i/S|0,c=i%S;
+    if(r&&cages[i-S]!==g)e.style.borderTop=line;
+    if(c&&cages[i-1]!==g)e.style.borderLeft=line;
+    if(owner[i]){e.textContent='★';e.className='p'+owner[i]+(i===last?' last':'')}
+    else if(!legal.has(i))e.className='no';
+    e.setAttribute('aria-label',`Row ${r+1}, column ${c+1}${owner[i]?', star':''}`);
     e.onclick=()=>{
       if(myTurn()&&play(i)&&$('mode').value==='online')conn.send({move:i});
     };
     b.appendChild(e);
   });
   const names=['','Blue','Pink'];
-  let text=avail?`${names[turn]}'s turn`:`${names[3-turn]} wins! ${names[turn]} has no legal move.`;
+  let text=avail.length?`${names[turn]}'s turn`:`${names[3-turn]} wins! ${names[turn]} has no legal move.`;
   if($('mode').value==='online'&&me)text+=` (you are ${names[me]})`;
   $('status').textContent=text;
 }
 
-// Game solver: a position wins if some move leaves the opponent a losing one
-let memo,nodes;
-function wins(a){
-  if(!a)return false;
-  if(memo.has(a))return memo.get(a);
-  if(++nodes>150000)throw 'too big';
-  const w=list(a).some(i=>!wins(a&~blocks[i]));
-  memo.set(a,w);
-  return w;
-}
-
-function cpuMove(){
-  const moves=list(avail);
-  if($('level').value==='easy')return rnd(moves);
-  const finish=moves.find(i=>!(avail&~blocks[i]));
-  if(finish!==undefined)return finish;
-  memo=new Map();nodes=0;
-  try{
-    return moves.find(i=>!wins(avail&~blocks[i]))??rnd(moves);
-  }catch(e){
-    // Too early to solve: leave the opponent as few choices as possible
-    const score=i=>list(avail&~blocks[i]).length+Math.random()*4;
-    return moves.map(i=>[score(i),i]).sort((a,b)=>a[0]-b[0])[0][1];
-  }
-}
-
 function cpuTurn(){
-  if(isCpu()&&avail&&!myTurn())timer=setTimeout(()=>play(cpuMove()),500);
+  if(!isCpu()||!avail.length||myTurn())return;
+  $('status').textContent='Computer is thinking…';
+  timer=setTimeout(()=>{
+    stopCpu();
+    const url=URL.createObjectURL(new Blob([after+'\n('+engine+')()'],{type:'text/javascript'}));
+    worker=new Worker(url);
+    worker.onmessage=e=>{
+      const {move,proof}=e.data;
+      URL.revokeObjectURL(url);
+      $('note').textContent=proof==='win'?'Solved: the computer can now force a win.':
+        proof==='loss'?'Solved: you can force a win if you play perfectly.':'';
+      play(move);
+    };
+    worker.postMessage({S,k,cages,cnt,avail,level:$('level').value});
+  },300);
 }
 
 function newGame(){
   const online=$('mode').value==='online';
   if(online&&me===2){$('status').textContent='Only the host can start a new game.';return}
-  const size=+$('size').value,g=(n=size,makeCages());
-  start(size,g);
-  if(online&&conn&&conn.open)conn.send({size,cages:g});
+  S=+$('size').value;k=+$('stars').value;
+  const g=makeCages();
+  start(S,k,g);
+  if(online&&conn&&conn.open)conn.send({size:S,stars:k,cages:g});
+}
+
+function fillSizes(){
+  const s=+$('stars').value;
+  $('size').innerHTML=SIZES[s].map(x=>`<option value="${x}">${x}×${x}</option>`).join('');
+  $('size').selectedIndex=s<3?1:SIZES[s].length-1;
 }
 
 function hangUp(){
@@ -164,8 +234,10 @@ function wire(c){
   conn=c;
   c.on('open',()=>{if(me===1)newGame();else draw()});
   c.on('data',d=>{
-    if(d.cages&&me===2)start(d.size,d.cages);
-    else if(Number.isInteger(d.move)&&turn!==me)play(d.move);
+    if(d.cages&&me===2){
+      $('stars').value=d.stars;fillSizes();$('size').value=d.size;
+      start(d.size,d.stars,d.cages);
+    }else if(Number.isInteger(d.move)&&turn!==me)play(d.move);
   });
   c.on('close',()=>$('status').textContent='The other player disconnected.');
 }
@@ -196,8 +268,9 @@ $('mode').onchange=()=>{
   $('net').hidden=$('mode').value!=='online';
   newGame();
 };
+$('stars').onchange=()=>{fillSizes();newGame()};
 $('new').onclick=$('size').onchange=$('order').onchange=newGame;
-newGame();
+fillSizes();newGame();
 </script>
 </body>
 </html>
