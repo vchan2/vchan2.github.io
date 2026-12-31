@@ -8,7 +8,13 @@
 <style>
 body{font-family:system-ui,sans-serif;background:#f5f7fb;color:#17213a;max-width:700px;margin:auto;padding:12px;text-align:center}
 select,button,input{font:inherit;padding:6px 10px;margin:3px}
-#board{display:grid;aspect-ratio:1;border:3px solid #17213a;margin:12px 0;touch-action:manipulation}
+#wrap{position:relative;margin:12px 0}
+#scroll{overflow:auto}
+#over{position:absolute;inset:0;width:100%;height:100%;margin:0;border:0;background:rgba(23,33,58,.75);color:#fff}
+#over[hidden]{display:none}
+#over b{display:block;font-size:2rem}
+#over span{display:block;margin:8px}
+#board{display:grid;aspect-ratio:1;box-sizing:border-box;border:3px solid #17213a;margin:auto;touch-action:manipulation}
 #board button{margin:0;padding:0;border:1px solid #b8c0d4;border-radius:0;background:#fff;line-height:1;min-width:0;min-height:0;overflow:hidden}
 #board button.no{background:#dde1ec}
 #board button.p1{color:#1558d6}
@@ -39,7 +45,11 @@ select,button,input{font:inherit;padding:6px 10px;margin:3px}
 <button id="new">New game</button>
 <div id="status" aria-live="polite"></div>
 <div id="note"></div>
-<div id="board"></div>
+<label>Board display size <input type="range" id="zoom" min="50" max="250" value="100"></label>
+<div id="wrap">
+  <div id="scroll"><div id="board"></div></div>
+  <button id="over" hidden></button>
+</div>
 
 <script>
 const $=id=>document.getElementById(id);
@@ -144,6 +154,7 @@ function stopCpu(){clearTimeout(timer);if(worker)worker.terminate();worker=null}
 
 function start(size,stars,g){
   stopCpu();
+  $('over').hidden=true;
   S=size;k=stars;cages=g;turn=1;last=-1;
   owner={};cnt=Array(3*S).fill(0);avail=[...Array(S*S).keys()];
   $('note').textContent='';
@@ -158,6 +169,7 @@ function play(i){
   avail=after(avail,i,cnt,S,k,cages);
   turn=3-turn;
   draw();cpuTurn();
+  if(!avail.length)showOver();
   return true;
 }
 
@@ -173,7 +185,7 @@ function draw(){
   const b=$('board'),legal=new Set(avail),line=`${S>12?2:3}px solid #17213a`;
   b.innerHTML='';
   b.style.gridTemplate=`repeat(${S},1fr)/repeat(${S},1fr)`;
-  b.style.fontSize=`calc(min(100vw - 30px, 700px) / ${S} * .7)`;
+  resize();
   cages.forEach((g,i)=>{
     const e=document.createElement('button'),r=i/S|0,c=i%S;
     if(r&&cages[i-S]!==g)e.style.borderTop=line;
@@ -190,6 +202,21 @@ function draw(){
   let text=avail.length?`${names[turn]}'s turn`:`${names[3-turn]} wins! ${names[turn]} has no legal move.`;
   if($('mode').value==='online'&&me)text+=` (you are ${names[me]})`;
   $('status').textContent=text;
+}
+
+function resize(){
+  const w=$('wrap').clientWidth*$('zoom').value/100;
+  $('board').style.width=w+'px';
+  $('board').style.fontSize=w/S*.7+'px';
+}
+
+function showOver(){
+  const mode=$('mode').value,winner=3-turn;
+  let text=`${['','Blue','Pink'][winner]} wins!`;
+  if(mode==='cpu')text=winner===+$('order').value?'You win!':'The computer wins!';
+  if(mode==='online')text=winner===me?'You win!':'You lose!';
+  $('over').innerHTML=`<b>Game over</b><span>${text}</span><small>Tap to see the board</small>`;
+  $('over').hidden=false;
 }
 
 function cpuTurn(){
@@ -270,6 +297,8 @@ $('mode').onchange=()=>{
 };
 $('stars').onchange=()=>{fillSizes();newGame()};
 $('new').onclick=$('size').onchange=$('order').onchange=newGame;
+$('over').onclick=()=>$('over').hidden=true;
+$('zoom').oninput=window.onresize=resize;
 fillSizes();newGame();
 </script>
 </body>
