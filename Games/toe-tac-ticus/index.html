@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Toe-Tac-Ticus</title>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:#eef3f1;--cell:#fff;--ink:#17262b;--line:#8aa5a8;--a:#1550c8;--b:#007d78;--c:#c92a35;--d:#a65300}
+@media(prefers-color-scheme:dark){:root{--bg:#132024;--cell:#1b2c31;--ink:#eaf2f0;--line:#4d686d;--a:#80a9ff;--b:#4fd0c5;--c:#ff8088;--d:#ffb057}}
+body{font:16px/1.4 'Bricolage Grotesque',sans-serif;background:var(--bg);color:var(--ink);max-width:34rem;margin:auto;padding:1rem}
+h1{font-size:2.6rem;font-weight:800;margin:0;letter-spacing:-.03em}
+.row{display:flex;flex-wrap:wrap;gap:.6rem;margin:.6rem 0;align-items:end}
+label{display:grid;font-size:.85rem}
+select,input,button{font:inherit;color:inherit;background:var(--cell);border:1px solid var(--line);border-radius:4px;padding:.35rem .5rem}
+button{cursor:pointer}
+#board{display:grid;gap:2px;background:var(--line);border:2px solid var(--line);margin:.75rem 0}
+#board button{aspect-ratio:1;border:0;border-radius:0;padding:0;min-width:0;font-size:min(7vw,2.2rem);font-weight:800;line-height:1}
+#board button.ok{box-shadow:inset 0 0 0 3px var(--turn);cursor:pointer}
+#board button:not(.ok){cursor:default}
+.p0{color:var(--a)!important}.p1{color:var(--b)!important}.p2{color:var(--c)!important}.p3{color:var(--d)!important}
+.star{opacity:.45}
+#status{font-weight:800;min-height:1.4em}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<h1>Toe-Tac-Ticus</h1>
+<p>Grow your shape, but make three in a row and you’re out.</p>
+
+<div class="row">
+<label>Play<select id="mode"><option value="local">On this device</option><option value="host">Host online</option><option value="join">Join online</option></select></label>
+<label class="set">Board<select id="size"><option>6</option><option>7</option><option selected>8</option><option>9</option></select></label>
+<label class="set">Players<select id="count"><option>2</option><option>4</option></select></label>
+<label id="shareBox" class="set" hidden>Teammate lines<select id="share"><option value="">Count separately</option><option value="1">Combine</option></select></label>
+</div>
+<div class="row set" id="seats"></div>
+<div class="row"><label id="codeBox" hidden>Room code<input id="code" size="8" maxlength="6"></label><button id="start">Start game</button></div>
+<div id="status" aria-live="polite">Choose your settings, then start.</div>
+<div id="board"></div>
+<details><summary>Rules</summary>
+<p>Your first mark goes on a star. After that, place on an empty square touching one of your own marks, diagonals included. Three of yours in a row puts you out, and so does having nowhere to play. The last side standing wins. If the board fills first, it’s a tie.</p>
+<p>With four players, A and B play against C and D in the order A, C, B, D. A player who is out stops playing, but their partner can still win for the team.</p>
+</details>
+
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+let S=null,peer=null,conns=[],hostConn=null,me=null,timer;
+
+const team=p=>S.n4?(p<2?0:1):p;
+const mark=p=>(S.n4?['✕','✚','○','□']:['✕','○'])[p];
+const cls=p=>'p'+(S.n4?p:p*2);
+const name=p=>(S.n4?'Player '+'ABCD'[p]:'Player '+(p+1))+' '+mark(p);
+const stars=()=>{const z=S.size-2;return [S.size+1,S.size+z,z*S.size+1,z*S.size+z]};
+const current=()=>S.order[S.turn];
+
+function near(i){
+  const n=S.size,r=i/n|0,c=i%n,out=[];
+  for(let y=-1;y<2;y++)for(let x=-1;x<2;x++){
+    const a=r+y,b=c+x;
+    if((x||y)&&a>=0&&b>=0&&a<n&&b<n)out.push(a*n+b);
+  }
+  return out;
+}
+function legal(p){
+  const all=S.first[p]?S.board.map((_,i)=>i).filter(i=>near(i).some(j=>S.board[j]===p)):stars();
+  return all.filter(i=>S.board[i]===null);
+}
+function losing(i,p){
+  const n=S.size,r=i/n|0,c=i%n;
+  const mine=q=>q!==null&&(S.share?team(q)===team(p):q===p);
+  return [[0,1],[1,0],[1,1],[1,-1]].some(([y,x])=>{
+    let len=1;
+    for(const d of [1,-1])for(let k=1;;k++){
+      const a=r+y*k*d,b=c+x*k*d;
+      if(a<0||b<0||a>=n||b>=n||!mine(S.board[a*n+b]))break;
+      len++;
+    }
+    return len>=3;
+  });
+}
+
+function newGame(cfg){
+  const n4=cfg.seats.length===4;
+  S={...cfg,n4,order:n4?[0,2,1,3]:[0,1],turn:0,board:Array(cfg.size**2).fill(null),first:cfg.seats.map(()=>false),out:cfg.seats.map(()=>false),over:null,note:''};
+}
+function settle(){
+  const alive=[...new Set(S.order.filter(p=>!S.out[p]).map(team))];
+  if(alive.length===1){
+    S.over=S.n4?(alive[0]?'Team C and D wins':'Team A and B wins'):name(alive[0])+' wins';
+  }else if(!S.board.includes(null))S.over='The board is full: it’s a tie';
+  return S.over;
+}
+function nextTurn(){
+  while(!settle()){
+    S.turn=(S.turn+1)%S.order.length;
+    const p=current();
+    if(S.out[p])continue;
+    if(legal(p).length)return;
+    S.out[p]=true;
+    S.note+=name(p)+' is blocked and out. ';
+  }
+}
+function move(i){
+  const p=current();
+  if(S.over||!legal(p).includes(i))return;
+  S.note='';
+  S.board[i]=p;S.first[p]=true;
+  if(losing(i,p)){S.out[p]=true;S.note=name(p)+' made three in a row and is out. ';}
+  nextTurn();
+  sync();
+}
+
+function computerMove(){
+  const p=current();
+  let best,top=-Infinity;
+  for(const i of legal(p)){
+    let score=Math.random()*2;
+    if(losing(i,p))score-=1000;
+    const was=S.first[p];
+    S.board[i]=p;S.first[p]=true;
+    for(const q of S.order){
+      if(S.out[q])continue;
+      const room=Math.min(10,legal(q).filter(j=>!losing(j,q)).length);
+      const w=q===p?1.5:team(q)===team(p)?1:-1.2;
+      score+=w*(room+(room?0:-8));
+    }
+    S.board[i]=null;S.first[p]=was;
+    if(score>top){top=score;best=i;}
+  }
+  move(best);
+}
+
+const waiting=()=>S.online&&S.seats.some((t,p)=>t==='h'&&p!==S.hostSeat&&!S.taken[p]);
+function sync(){
+  conns.forEach(c=>c.send({state:S,seat:c.seat}));
+  render();
+  clearTimeout(timer);
+  if(!hostConn&&!S.over&&!waiting()&&S.seats[current()]==='c')timer=setTimeout(computerMove,600);
+}
+
+function render(){
+  const p=current(),b=$('board');
+  const mine=!S.over&&!(S.online&&(waiting()||p!==me))&&S.seats[p]==='h';
+  const ok=mine?legal(p):[];
+  b.style.gridTemplateColumns=`repeat(${S.size},1fr)`;
+  b.style.setProperty('--turn',`var(--${'abcd'[cls(p)[1]]})`);
+  b.replaceChildren(...S.board.map((q,i)=>{
+    const e=document.createElement('button');
+    if(q!==null){e.textContent=mark(q);e.className=cls(q);}
+    else if(!S.first.every(Boolean)&&stars().includes(i)){e.textContent='★';e.className='star';}
+    if(ok.includes(i))e.classList.add('ok');
+    e.setAttribute('aria-label',`Row ${(i/S.size|0)+1}, column ${i%S.size+1}, ${q===null?'empty':name(q)}`);
+    e.onclick=()=>{if(ok.includes(i))hostConn?hostConn.send({move:i}):move(i);};
+    return e;
+  }));
+  const you=S.online&&me!==null?`You are ${name(me)}. `:'';
+  $('status').textContent=you+S.note+(S.over||(waiting()?`Waiting for players. Room code: ${S.room}`:name(p)+(S.seats[p]==='c'?' (computer) is thinking':' to play')));
+}
+
+function reset(){
+  clearTimeout(timer);
+  peer?.destroy();
+  peer=hostConn=null;conns=[];me=null;S=null;
+  $('board').replaceChildren();
+}
+function config(){
+  return {size:+$('size').value,share:$('count').value==='4'&&!!$('share').value,seats:[...document.querySelectorAll('#seats select')].map(e=>e.value)};
+}
+function host(){
+  const cfg=config(),seat=cfg.seats.indexOf('h');
+  if(seat<0){$('status').textContent='Set at least one seat to Human to host.';return;}
+  const room=Math.random().toString(36).slice(2,8).padEnd(6,'x');
+  $('status').textContent='Creating room…';
+  peer=new Peer('toetacticus-'+room);
+  peer.on('error',e=>$('status').textContent=`Connection problem (${e.type}). Press Start game to try again.`);
+  peer.on('open',()=>{
+    newGame({...cfg,online:true,room,hostSeat:seat,taken:{}});
+    me=seat;sync();
+  });
+  peer.on('connection',c=>c.on('open',()=>{
+    const open=S.seats.findIndex((t,p)=>t==='h'&&p!==S.hostSeat&&!S.taken[p]);
+    if(open<0){c.send({full:true});return;}
+    c.seat=open;S.taken[open]=true;conns.push(c);
+    c.on('data',d=>{if(!waiting()&&current()===c.seat)move(d.move);});
+    c.on('close',()=>{
+      if(!conns.includes(c))return;
+      conns=conns.filter(x=>x!==c);
+      S.seats[c.seat]='c';S.note=name(c.seat)+' left, so the computer took over. ';
+      sync();
+    });
+    sync();
+  }));
+}
+function join(){
+  const room=$('code').value.trim().toLowerCase();
+  if(!room){$('status').textContent='Enter the room code from your host.';return;}
+  $('status').textContent='Joining…';
+  peer=new Peer();
+  peer.on('error',()=>$('status').textContent='Could not join. Check the code and try again.');
+  peer.on('open',()=>{
+    hostConn=peer.connect('toetacticus-'+room);
+    hostConn.on('data',d=>{
+      if(d.full){$('status').textContent='That room has no open seats.';return;}
+      S=d.state;me=d.seat;render();
+    });
+    hostConn.on('close',()=>{if(S)$('status').textContent='The host left. The game has ended.';$('board').replaceChildren();});
+  });
+}
+
+function setup(){
+  const join=$('mode').value==='join',four=$('count').value==='4';
+  document.querySelectorAll('.set').forEach(e=>e.hidden=join);
+  $('shareBox').hidden=join||!four;
+  $('codeBox').hidden=!join;
+  $('start').textContent=join?'Join game':'Start game';
+}
+function seats(){
+  $('seats').replaceChildren(...Array.from({length:+$('count').value},(_,p)=>{
+    const l=document.createElement('label');
+    l.textContent=$('count').value==='4'?`${'ABCD'[p]} (team ${p<2?1:2})`:`Player ${p+1}`;
+    l.insertAdjacentHTML('beforeend',`<select><option value="h">Human</option><option value="c"${p?' selected':''}>Computer</option></select>`);
+    return l;
+  }));
+}
+$('mode').onchange=setup;
+$('count').onchange=()=>{seats();setup();};
+$('start').onclick=()=>{
+  reset();
+  const m=$('mode').value;
+  if(m!=='local'&&!window.Peer){$('status').textContent='Online play could not load. Check your connection and reload.';return;}
+  if(m==='host')host();else if(m==='join')join();else{newGame(config());sync();}
+};
+seats();setup();
+</script>
+</body>
+</html>
