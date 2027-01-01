@@ -1,1 +1,237 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>163</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#175c46;color:#fff;font-family:Georgia,serif;text-align:center;padding:16px;min-height:100vh}
+main{max-width:640px;margin:auto}
+h1{font-size:4rem;margin:0;color:#ffd76a}
+p{margin:8px 0}
+#clock{font-size:2rem;min-height:2.4rem;font-variant-numeric:tabular-nums}
+#bar{height:8px;background:#0d3c2d;border-radius:4px;overflow:hidden}
+#fill{height:100%;width:0;background:#ffd76a}
+#cards{display:grid;grid-template-columns:repeat(3,minmax(0,110px));gap:12px;justify-content:center;margin:20px 0;min-height:320px;align-content:center}
+button{font:inherit;cursor:pointer;border:0;border-radius:8px}
+button:disabled{opacity:.4;cursor:default}
+button:focus-visible{outline:3px solid #7fd4ff}
+.card{position:relative;aspect-ratio:5/7;background:#fff;color:#16181d;font-size:2.6rem;box-shadow:0 3px 0 #0006}
+.card.red{color:#c21f32}
+.card small{position:absolute;font-size:1.1rem;line-height:1.1;top:6px;left:8px}
+.card small+small{top:auto;left:auto;bottom:6px;right:8px;transform:rotate(180deg)}
+.card.num{font-size:1.8rem;background:#fff3cc}
+.card.sel{outline:4px solid #ffd76a;transform:translateY(-6px)}
+.card:disabled{opacity:1}
+.row{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin:10px 0}
+.op{width:64px;height:56px;font-size:2rem;background:#0d3c2d;color:#fff}
+.op.sel{background:#ffd76a;color:#16181d}
+.act{padding:10px 20px;background:#fff;color:#16181d;font-size:1.1rem}
+#msg{min-height:3em;font-size:1.15rem;overflow-wrap:anywhere}
+.stats{opacity:.85;font-size:.95rem}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<h1>163</h1>
+<p>Use all six cards with + − × ÷ to make exactly 163.<br>A = 1, J = 11, Q = 12, K = 13</p>
+<div id="clock"></div>
+<div id="bar"><div id="fill"></div></div>
+<div id="cards"></div>
+<div class="row" id="ops"></div>
+<p id="msg" aria-live="polite"></p>
+<div class="row">
+<button class="act" id="got">Got it</button>
+<button class="act" id="undo">Undo</button>
+<button class="act" id="reset">Start over</button>
+<button class="act" id="give">Show answer</button>
+<button class="act" id="next">Deal cards</button>
+</div>
+<p class="stats" id="stats"></p>
+</main>
+<script>
+const TARGET=163, LIMIT=30;
+const $=id=>document.getElementById(id);
+const RANK=['','A','2','3','4','5','6','7','8','9','10','J','Q','K'];
+const SYM={'+':'+','-':'−','*':'×','/':'÷'};
 
+/* exact fractions [numerator, denominator] */
+const gcd=(a,b)=>b?gcd(b,a%b):Math.abs(a);
+function frac(n,d){const g=gcd(n,d)||1,s=d<0?-1:1;return [s*n/g,s*d/g]}
+function calc([a,b],op,[c,d]){
+  if(op==='+')return frac(a*d+c*b,b*d);
+  if(op==='-')return frac(a*d-c*b,b*d);
+  if(op==='*')return frac(a*c,b*d);
+  return c?frac(a*d,b*c):null;
+}
+const show=([n,d])=>d===1?String(n):n+'/'+d;
+
+/* finds one way to make 163, or null */
+function solve(values){
+  const failed=new Set();
+  function go(list){
+    if(list.length===1)return Math.abs(list[0].v-TARGET)<1e-7?list[0].s:null;
+    const key=list.map(x=>Math.round(x.v*1e6)).sort((a,b)=>a-b).join();
+    if(failed.has(key))return null;
+    for(let i=0;i<list.length;i++)for(let j=i+1;j<list.length;j++){
+      const a=list[i],b=list[j],rest=list.filter((_,k)=>k!==i&&k!==j);
+      const tries=[[a.v*b.v,a,'*',b],[a.v+b.v,a,'+',b],[a.v-b.v,a,'-',b],[b.v-a.v,b,'-',a]];
+      if(b.v)tries.push([a.v/b.v,a,'/',b]);
+      if(a.v)tries.push([b.v/a.v,b,'/',a]);
+      for(const [v,x,op,y] of tries){
+        const found=go([...rest,{v,s:'('+x.s+' '+SYM[op]+' '+y.s+')'}]);
+        if(found)return found;
+      }
+    }
+    failed.add(key);
+    return null;
+  }
+  return go(values.map(v=>({v,s:String(v)})));
+}
+
+let deal=[],answer='',cards=[],history=[],first=null,op=null;
+let phase='idle',timer=null,end=0,thinkStart=0;
+let stats={solved:0,streak:0,best:0};
+try{Object.assign(stats,JSON.parse(localStorage.getItem('game163')))}catch(e){}
+
+function saveStats(){
+  try{localStorage.setItem('game163',JSON.stringify(stats))}catch(e){}
+}
+
+/* deal from a real 52-card deck, keeping only solvable hands */
+function newHand(){
+  clearInterval(timer);
+  phase='dealing';cards=[];$('msg').textContent='Shuffling…';$('clock').textContent='';$('fill').style.width='0';
+  render();
+  setTimeout(()=>{
+    do{
+      const deck=[];
+      for(const s of '♠♥♦♣')for(let r=1;r<=13;r++)deck.push({r,s});
+      deal=[];
+      while(deal.length<6)deal.push(deck.splice(Math.random()*deck.length|0,1)[0]);
+      answer=solve(deal.map(c=>c.r));
+    }while(!answer);
+    restore();
+    phase='think';thinkStart=Date.now();
+    $('msg').textContent='Find a way to 163, then press “Got it”.';
+    timer=setInterval(tick,100);
+    render();tick();
+  },30);
+}
+
+function restore(){
+  cards=deal.map(c=>({v:[c.r,1],suit:c.s}));
+  history=[];first=op=null;
+}
+
+function tick(){
+  if(phase==='think'){
+    $('clock').textContent='Thinking: '+Math.floor((Date.now()-thinkStart)/1000)+' s';
+  }else if(phase==='play'){
+    const left=Math.max(0,(end-Date.now())/1000);
+    $('clock').textContent=left.toFixed(1)+' s';
+    $('fill').style.width=left/LIMIT*100+'%';
+    if(!left)finish(false,'Time’s up.');
+  }
+}
+
+function finish(won,text){
+  clearInterval(timer);
+  phase='done';first=op=null;
+  if(won){
+    const used=LIMIT-(end-Date.now())/1000;
+    stats.solved++;stats.streak++;
+    if(!stats.best||used<stats.best)stats.best=used;
+    text='163! Solved in '+used.toFixed(1)+' s.';
+  }else{
+    stats.streak=0;
+    text+=' One answer: '+answer;
+  }
+  saveStats();
+  $('msg').textContent=text;
+  render();
+}
+
+function pickCard(i){
+  if(first===null||op===null){
+    first=first===i?null:i;
+  }else if(i===first){
+    first=null;
+  }else{
+    combine(first,i);return;
+  }
+  render();
+}
+
+function pickOp(o){
+  op=op===o?null:o;
+  render();
+}
+
+/* the first card clicked is always the left side */
+function combine(i,j){
+  const v=calc(cards[i].v,op,cards[j].v);
+  if(!v){$('msg').textContent='You can’t divide by zero. Pick a different card.';return}
+  history.push(cards);
+  $('msg').textContent=show(cards[i].v)+' '+SYM[op]+' '+show(cards[j].v)+' = '+show(v);
+  cards=cards.map((c,k)=>k===i?{v}:c).filter((_,k)=>k!==j);
+  first=op=null;
+  if(cards.length===1){
+    if(v[0]===TARGET&&v[1]===1){finish(true);return}
+    $('msg').textContent='That makes '+show(v)+', not 163. Undo or start over.';
+  }
+  render();
+}
+
+function render(){
+  const playing=phase==='play';
+  $('cards').replaceChildren(...cards.map((c,i)=>{
+    const b=document.createElement('button');
+    b.className='card'+(first===i?' sel':'');
+    if(c.suit){
+      const r=RANK[c.v[0]],corner='<small>'+r+'<br>'+c.suit+'</small>';
+      if('♥♦'.includes(c.suit))b.className+=' red';
+      b.innerHTML=corner+c.suit+corner;
+      b.setAttribute('aria-label',r+' '+c.suit);
+    }else{
+      b.className+=' num';
+      b.textContent=show(c.v);
+    }
+    b.disabled=!playing;
+    b.onclick=()=>pickCard(i);
+    return b;
+  }));
+  document.querySelectorAll('.op').forEach(b=>{
+    b.disabled=!playing;
+    b.classList.toggle('sel',b.dataset.op===op);
+  });
+  $('got').hidden=phase!=='think';
+  $('give').hidden=phase!=='think'&&!playing;
+  $('undo').hidden=$('reset').hidden=!playing;
+  $('undo').disabled=$('reset').disabled=!history.length;
+  $('next').hidden=phase!=='idle'&&phase!=='done';
+  $('next').textContent=phase==='idle'?'Deal cards':'Deal next hand';
+  $('stats').textContent='Solved: '+stats.solved+'  |  Streak: '+stats.streak+(stats.best?'  |  Fastest entry: '+stats.best.toFixed(1)+' s':'');
+}
+
+for(const o in SYM){
+  const b=document.createElement('button');
+  b.className='op';b.dataset.op=o;b.textContent=SYM[o];
+  b.onclick=()=>pickOp(o);
+  $('ops').append(b);
+}
+$('got').onclick=()=>{
+  phase='play';end=Date.now()+LIMIT*1000;
+  $('msg').textContent='Pick a card, an operation, then another card.';
+  render();tick();
+};
+$('undo').onclick=()=>{cards=history.pop();first=op=null;$('msg').textContent='';render()};
+$('reset').onclick=()=>{restore();$('msg').textContent='';render()};
+$('give').onclick=()=>finish(false,'');
+$('next').onclick=newHand;
+render();
+</script>
+</body>
+</html>
