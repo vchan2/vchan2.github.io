@@ -1,1 +1,190 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>The Continuum</title>
+<meta name="claude:search" content="A story RPG that teaches AP Calculus BC. Walk a tile map, learn from skill masters, answer questions to fight the Undefined, and beat a review boss in each of nine chapters. Saves can be exported and imported.">
+<link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0);--bg:#eef3fb;--ink:#17213f;--card:#fff;--line:#b9c6e4;--acc:#3446b8}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#0f1733;--ink:#e8edfb;--card:#1a2449;--line:#3a4878;--acc:#9fb0ff;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#0f1733;--ink:#e8edfb;--card:#1a2449;--line:#3a4878;--acc:#9fb0ff;color-scheme:dark}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 "Source Serif 4",Georgia,serif}
+main{max-width:640px;margin:auto;padding:14px}h1,h2{margin:.4em 0;line-height:1.2}
+#art svg{width:100%;display:block;border-radius:14px}.nw{white-space:nowrap}
+button,input,textarea{font:inherit;color:inherit;background:var(--card);border:2px solid var(--line);border-radius:10px;padding:8px 14px;margin:4px 0}
+button{cursor:pointer}button:hover,:focus-visible{border-color:var(--acc)}
+.o{display:block;width:100%;text-align:left}input,textarea{width:100%;box-sizing:border-box}
+.tip{border-left:5px solid var(--acc);background:var(--card);padding:10px 14px}
+nav{display:flex;gap:8px;flex-wrap:wrap;margin-top:24px;border-top:1px solid var(--line);padding-top:8px;font-size:14px}
+h1,h2{font-size:1.15rem}table{border-collapse:collapse;margin:8px 0}td{border:1px solid var(--line);padding:4px 14px;text-align:center}svg.graph{display:block;width:100%;max-width:360px;font-size:12px}.small{font-size:13px;opacity:.8}.pad{display:grid;grid-template-columns:repeat(3,56px);justify-content:center}.pad button:first-child{grid-column:2}.pad button:nth-child(2){grid-column:1}
+</style></head><body><main><div id="art"></div><div id="v" aria-live="polite"></div>
+<nav><button onclick="world()">Map</button><button onclick="saves()">Save and load</button><button onclick="skip()">Skip step (testing)</button></nav></main>
+<script>window.MathJax={tex:{inlineMath:[['$','$']]},svg:{fontCache:'global'}}</script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/mathjax/3.2.2/es5/tex-svg.min.js"></script>
+<script>
+const C=[
+["The Broken Shore",200,"You wake on a beach. The path ahead is full of holes. Dot, a lost point, says you can’t stand on a missing point, but you can say where it ought to be.","The Gap",[
+["Old Epsilon","A limit is the value f(x) approaches, even if f is undefined there. Both sides must agree.","f(x)→2 from the left and →5 from the right at x=1. The limit is","does not exist~2~5~3.5","A graph approaches height 4 from both sides of x=2, but f(2)=9. Limit as x→2?","4"],
+["The Mason","If you get 0/0, factor or rationalize. Also: sin x / x → 1 as x→0.","lim x→3 of (x²−9)/(x−3)","6~0~3~undefined","lim x→0 of sin(5x)/x","5"],
+["The Ferrywoman","Continuous at a means the limit equals f(a). The IVT: a continuous function hits every value between its endpoints.","(x²−1)/(x−1) has what at x=1?","a removable hole~a jump~a vertical asymptote~nothing unusual","f(x)=x+k for x<2 and x² for x≥2. What k makes f continuous?","2"],
+["The Lighthouse Keeper","As x→∞, compare the highest powers.","lim x→∞ of (3x²+1)/(x²−4)","3~0~∞~−1/4","lim x→∞ of (4x+7)/(2x−1)","2"]]],
+["Tangent Peaks",25,"The mountain paths have no slopes, so climbers hang frozen. A note at the summit, signed by the Remainder, says you are next to be discarded.","The Nested One",[
+["The Surveyor","f′(a) = lim h→0 of (f(a+h)−f(a))/h. Corners have no derivative.","Where is |x| not differentiable?","x=0~x=1~everywhere~nowhere","lim h→0 of ((2+h)²−4)/h","4"],
+["The Smith","Power: (xⁿ)′=nxⁿ⁻¹. Product: u′v+uv′. Quotient: (u′v−uv′)/v².","d/dx of x⁴","4x³~x³~4x⁴~x⁵/5","Differentiate x/(x+1)","1/(x+1)^2"],
+["The Bellringer","(sin x)′=cos x, (cos x)′=−sin x, (eˣ)′=eˣ, (ln x)′=1/x.","d/dx of cos x","−sin x~sin x~−cos x~sec²x","Differentiate x·e^x","e^x+x*e^x"],
+["The Weaver","Chain rule: derivative of the outside times derivative of the inside. Implicitly, y terms pick up y′.","d/dx of sin(x²)","2x cos(x²)~cos(x²)~cos(2x)~2 sin x","On x²+y²=25, find dy/dx at (3,4)","-3/4"],
+["The Mirror Monk","(arctan x)′=1/(1+x²), (arcsin x)′=1/√(1−x²). For inverses: g′(b)=1/f′(g(b)).","f(2)=5 and f′(2)=3. The inverse’s slope at 5 is","1/3~3~1/5~−3","Second derivative of x³","6x"]]],
+["The Clockwork City",45,"Time stutters here because nothing knows how fast it is moving. The mayor notices Dot has the shape of a missing gear.","The Runaway Engine",[
+["The Courier","Velocity is s′, acceleration is v′. Speed rises when v and a share a sign.","v<0 and a<0. The speed is","increasing~decreasing~constant~zero","s(t)=t³−3t. Velocity at t=2?","9"],
+["The Lamplighter","Relate the quantities, differentiate with respect to t, then substitute.","A=πr². Then dA/dt =","2πr·dr/dt~πr²·dr/dt~2πr~π·dr/dt","A square’s side is 5 and grows at 2 per second. Rate of area change?","20"],
+["The Clockmaker","Near a: f(x) ≈ f(a)+f′(a)(x−a).","If f is concave up, the tangent line estimate is","too small~too large~exact~zero","Use the tangent line at x=4 to estimate √4.2","2.05"],
+["The Judge","For 0/0 or ∞/∞, differentiate top and bottom separately.","L’Hôpital applies to","0/0~1/0~0/1~2/3","lim x→0 of (e^(2x)−1)/x","2"]]],
+["Valley of Extremes",110,"The land keeps reshaping itself. Dot remembers something: a smooth curve, and being its highest point.","The Shifter",[
+["The Herald","MVT: somewhere the instant slope equals the average slope (f continuous and differentiable).","The Extreme Value Theorem needs","continuity on a closed interval~differentiability only~an open interval~a positive function","f(x)=x² on [1,5]. Which c satisfies the MVT?","3"],
+["The Shepherdess","Check where f′=0 or is undefined, plus endpoints. f′ going + to − is a maximum.","f′ changes from − to + at c. f has a","local minimum~local maximum~inflection point~hole","Maximum value of 4x−x² on [0,3]","4"],
+["The Potter","f″>0 is concave up. Inflection points are where concavity changes.","f′(c)=0 and f″(c)<0 means","local maximum~local minimum~inflection~nothing","x-value of the inflection point of x³−6x²","2"],
+["The Merchant","Write one variable, then find the critical point.","A rectangle of perimeter 20 has the most area when it is","a square~very long~2 by 8~3 by 7","Largest product of two numbers that sum to 12","36"],
+["The Cartographer","On implicit curves, horizontal tangents need a zero numerator of dy/dx.","If dy/dx = x/y, tangents are horizontal when","x=0 and y≠0~y=0~x=y~never","dy/dx = (x−2)/y. At which x is the tangent horizontal (y≠0)?","2"]]],
+["The Accumulation Sea",230,"The sea has drained and can only be refilled a slice at a time. The Remainder appears: every approximation leaves something over.","The Leviathan",[
+["The Tallykeeper","Riemann sum: add heights × widths.","For an increasing f, a left sum is","an underestimate~an overestimate~exact~negative","Left sum of x on [0,4] with 4 equal pieces","6"],
+["The Twin Captains","∫ₐᵇf = F(b)−F(a), and d/dx ∫ₐˣf = f(x).","d/dx ∫₀ˣ cos t dt","cos x~sin x~−sin x~cos x − 1","∫ from 0 to 2 of 3x² dx","8"],
+["The Diver","Substitute u for the inside, and change the bounds too.","For ∫2x·e^(x²)dx choose u =","x²~2x~e^x~x","∫ from 0 to 1 of 2x(x²+1)³ dx","15/4"],
+["The Netmaker","Parts: ∫u dv = uv−∫v du. Partial fractions split a factored denominator.","For ∫x·eˣdx choose u =","x~eˣ~xeˣ~dx","∫ from 0 to 1 of x·e^x dx","1"],
+["The Algebraist","Divide when the top’s degree is high. Complete the square to reach arctan.","x²+2x+5 equals","(x+1)²+4~(x+2)²+1~(x+1)²+5~(x+5)²","∫ from 0 to 1 of 1/(1+x²) dx","pi/4"],
+["The Horizon Watcher","Replace ∞ with b, then let b→∞.","∫₁^∞ 1/x dx","diverges~equals 1~equals 0~equals e","∫ from 1 to ∞ of 1/x² dx","1"]]],
+["The Slope-Field Wilds",95,"The arrows that guide the forest are scrambled. Dot’s lost function is a solution curve, and one starting point decides which.","The Overgrowth",[
+["The Tracker","A slope field draws dy/dx at many points. Check solutions by substituting.","Which solves y′=y?","y=3eˣ~y=x²~y=ln x~y=3x","For dy/dx=x−y, the slope at (5,2)","3"],
+["The Pathfinder","Euler: new y = old y + step × slope.","A smaller Euler step usually makes the estimate","more accurate~less accurate~negative~unchanged","y′=y, y(0)=1. Two steps of 0.5 give y(1)≈","2.25"],
+["The Herbalist","Separate y and x, integrate both, add C. y′=ky gives y=Ceᵏˣ.","Separating dy/dx=xy gives","dy/y = x dx~y dy = x dx~dy = xy~dy/x = y","y′=2y, y(0)=5. Write y in terms of x","5e^(2x)"],
+["The Warden","Logistic: P′=kP(1−P/L). L is the carrying capacity; growth is fastest at L/2.","P′=0.2P(1−P/50). As t→∞, P(0)=10 tends to","50~0.2~25~∞","P′=P(1−P/800). At what P is growth fastest?","400"]]],
+["The Solid Forge",10,"The smiths must forge a vessel for the Great Theorem, but every mold is empty of meaning.","The Hollow Golem",[
+["The Miller","Average value = (1/(b−a))∫f. Integrating a rate gives net change.","The integral of velocity gives","displacement~distance~speed~acceleration","Average value of x² on [0,3]","3"],
+["The Dyer","Area = ∫(top − bottom).","Between y=x and y=x² on [0,1], the top is","x~x²~neither~1","Area between y=x and y=x²","1/6"],
+["The Baker","Volume = ∫(cross-section area) dx.","Square cross sections of side s have area","s²~4s~πs²~s²/2","Base from y=0 to y=x on [0,3], square sections. Volume?","9"],
+["The Turner","Disc: π∫R². Washer: π∫(R²−r²).","A washer’s area is","π(R²−r²)~π(R−r)²~2πRr~πR²+πr²","Rotate y=√x, 0≤x≤2, about the x-axis. Volume?","2pi"],
+["The Ropemaker","Length = ∫√(1+(y′)²) dx.","Arc length of y=x² uses","√(1+4x²)~√(1+x⁴)~1+2x~√(1+2x)","Length of y=(4/3)x from x=0 to 3","5"]]],
+["The Spiral Sky",270,"You leave the ground, where one input no longer means one height. The Remainder takes Dot.","The Rose Dragon",[
+["The Kite Flyer","dy/dx = (dy/dt)/(dx/dt). Length = ∫√(x′²+y′²)dt.","x=t², y=t³. dy/dx =","3t/2~2/(3t)~3t²~6t³","Length of x=3t, y=4t for 0≤t≤2","10"],
+["The Navigator","Differentiate each component. Speed is the length of velocity.","Velocity ⟨3,−4⟩ has speed","5~−1~7~25","Position ⟨t², 6t⟩. Speed at t=4?","10"],
+["The Astronomer","x=r cos θ, y=r sin θ. Area = ½∫r²dθ.","r=2 is","a circle of radius 2~a line~a rose~a spiral","Area inside r=2 for 0≤θ≤π","2pi"]]],
+["The Endless Stair",290,"The way home is a staircase of infinitely many steps. It holds your weight only if the series converges.","The Remainder",[
+["The First Stepper","Terms must go to 0, but that alone proves nothing. Geometric sum: a/(1−r) when |r|<1.","Σ 1/n","diverges~converges to 1~converges to 2~converges to e","Sum of (1/3)^n from n=0 to ∞","3/2"],
+["The Seven Sisters","p-series converges if p>1. Also try integral, comparison, limit comparison, alternating and ratio tests.","Σ (−1)ⁿ/n is","conditionally convergent~absolutely convergent~divergent~geometric","Ratio test limit for Σ n/2^n","1/2"],
+["The Echo","Maclaurin: Σ f⁽ⁿ⁾(0)xⁿ/n!.","The x² coefficient of f is","f″(0)/2~f″(0)~f′(0)/2~2f″(0)","Degree-3 Maclaurin polynomial of e^x","1+x+x^2/2+x^3/6"],
+["The Bound Keeper","Alternating error ≤ the first omitted term. Lagrange: M|x−a|ⁿ⁺¹/(n+1)!.","Lagrange’s M bounds","the (n+1)th derivative~the function~the nth term~x","Σ(−1)ⁿ⁺¹/n² after 3 terms: error bound?","1/16"],
+["The Last Scribe","Ratio test gives the radius; check endpoints separately.","1/(1−x) =","Σxⁿ~Σxⁿ/n!~Σ(−x)ⁿ~Σnxⁿ","Radius of convergence of Σ x^n/3^n","3"]]]];
 
+const $=i=>document.getElementById(i);
+function art(c,foe,boss){const h=C[c][1];let g='';for(let x=0;x<=600;x+=30)g+=`<path d="M${x} 0V240M0 ${x}H600"/>`;
+const hill=`M0 ${190-c*3}Q90 ${90+c*9} 180 170T360 ${150+c*4}T600 130V240H0Z`;
+const r=boss?65:42;
+const m=foe?`<g transform="translate(455 130)"><path d="M0 ${-r}L${r*.5} ${-r*.4}L${r} ${-r*.5}L${r*.7} ${r*.3}L${r} ${r}L0 ${r*.6}L${-r} ${r}L${-r*.7} ${r*.2}L${-r} ${-r*.6}L${-r*.4} ${-r*.4}Z" fill="hsl(${h+150} 60% 22%)" stroke="#fff" stroke-width="3" stroke-dasharray="${boss?'':'7 5'}"/><circle cx="${-r*.3}" r="7" fill="#fff"/><circle cx="${r*.3}" r="7" fill="#ffd24a"/></g>`:`<g transform="translate(450 140)"><circle r="30" fill="#ffd24a"/><path d="M-26 -8h52v-7h-52z M-14 -15v-20h28v20" fill="hsl(${h} 50% 25%)"/></g><text x="450" y="200" fill="#fff" text-anchor="middle" font-size="18">skill master</text>`;
+$('art').innerHTML=`<svg viewBox="0 0 600 240" role="img" aria-label="${C[c][0]}"><rect width="600" height="240" fill="hsl(${h} 55% 38%)"/><g stroke="#fff" opacity=".13" fill="none">${g}</g><path d="${hill}" fill="hsl(${h} 45% 22%)"/><g transform="translate(130 150)" stroke="#fff" stroke-width="5" fill="none" stroke-linecap="round"><circle cy="-38" r="17" fill="#fff"/><path d="M0 -20V22L-16 55M0 22L16 55M-24 12L0 -6L34 -22"/><path d="M34 -22L62 -52" stroke="#ffd24a"/></g><circle cx="75" cy="85" r="9" fill="#ffd24a"/><text x="75" y="68" fill="#fff" font-size="15" text-anchor="middle">Dot</text>${m}</svg>`}
+
+function evalAt(src,x){const F={sin:'Math.sin',cos:'Math.cos',tan:'Math.tan',ln:'Math.log',sqrt:'Math.sqrt',arctan:'Math.atan',arcsin:'Math.asin'};
+const t=src.toLowerCase().replace(/\s/g,'').replace(/−/g,'-').replace(/π/g,'pi').match(/\d*\.?\d+|sqrt|arctan|arcsin|sin|cos|tan|ln|pi|./g)||[];
+let js='',prev='';for(const k of t){let type,out=k;
+if(/^[\d.]*\d$/.test(k))type='v';else if(F[k]){type='f';out=F[k]}else if(k=='x'||k=='e'||k=='pi'){type='v';out={x:'X',e:'Math.E',pi:'Math.PI'}[k]}else if('+-*/^()'.includes(k)){type=k;if(k=='^')out='**'}else return NaN;
+if((prev=='v'||prev==')')&&(type=='v'||type=='f'||type=='('))js+='*';
+if(k=='-'&&prev!='v'&&prev!=')'&&prev!='^')out='(-1)*';
+js+=out;prev=type}
+try{return Function('X','return '+js)(x)}catch(e){return NaN}}
+const same=(a,b)=>[.31,.57,.83].every(x=>{const p=evalAt(a,x),q=evalAt(b,x);return Math.abs(p-q)<1e-3*Math.max(1,Math.abs(q))});
+
+// chapters 1 and 2: TeX skills [master,tip,mc,right~wrong,boss question,answer]
+const R=String.raw,set=(c,t)=>t.trim().split('\n').forEach((l,i)=>C[c][4][i].splice(1,5,...l.split(';')));
+set(0,R`
+A limit is where $f(x)$ is heading, even if $f(a)$ is missing. Both one-sided limits must agree.;$\lim_{x\to2^-}f(x)=2,\ \lim_{x\to2^+}f(x)=5$. Then $\lim_{x\to2}f(x)$;does not exist~$2$~$5$~$3.5$;$\lim_{x\to0^-}\dfrac{|x|}{x}$;-1
+For $\frac00$, factor or rationalize. Also $\lim_{x\to0}\frac{\sin x}{x}=1$.;$\lim_{x\to0}\dfrac{1-\cos x}{x^2}$;$\frac12$~$0$~$1$~$2$;$\lim_{x\to0}\dfrac{\sqrt{4+x}-2}{x}$;1/4
+Continuity: $\lim_{x\to a}f(x)=f(a)$. The IVT needs continuity on $[a,b]$.;$f$ is continuous on $[1,4]$ with $f(1)=-2$ and $f(4)=5$. Which must be true?;$f(c)=0$ for some $c$ in $(1,4)$~$f'(c)=\frac73$ for some $c$ in $(1,4)$~$f$ is increasing on $[1,4]$~$f(c)=6$ for some $c$ in $(1,4)$;Find $k$ so that $f(x)=\begin{cases}kx^2, & x\le2\\ x+k, & x>2\end{cases}$ is continuous.;2/3
+At infinity compare dominant terms, and watch the sign of $\sqrt{x^2}=|x|$.;$\lim_{x\to\infty}\dfrac{\ln x}{x}$;$0$~$1$~$\infty$~$e$;$\lim_{x\to-\infty}\dfrac{\sqrt{9x^2+1}}{x-2}$;-3`);
+set(1,R`
+$f'(a)=\lim_{h\to0}\frac{f(a+h)-f(a)}{h}$;$\lim_{h\to0}\dfrac{\cos(\pi+h)+1}{h}$;$0$~$1$~$-1$~does not exist;$\lim_{h\to0}\dfrac{(2+h)^5-32}{h}$;80
+$(uv)'=u'v+uv'$ and $\left(\frac uv\right)'=\frac{u'v-uv'}{v^2}$;$\dfrac{d}{dx}\left(x^2\sqrt{x}\right)$;$\frac52x^{3/2}$~$x^{3/2}$~$2x^{1/2}$~$\frac32x^{1/2}$;Differentiate $\dfrac{x}{x+1}$;1/(x+1)^2
+$(e^x)'=e^x,\ (\ln x)'=\frac1x,\ (\tan x)'=\sec^2x$;$\dfrac{d}{dx}\tan x$ at $x=\frac{\pi}{4}$;$2$~$1$~$\sqrt2$~$\frac12$;Differentiate $e^x\ln x$;e^x*ln(x)+e^x/x
+Chain: $\frac{d}{dx}f(g(x))=f'(g(x))\,g'(x)$;$\dfrac{d}{dx}\ln(\cos 2x)$;$-2\tan 2x$~$2\tan 2x$~$\sec 2x$~$-\tan 2x$;$x^2+xy+y^2=7$. Find $\dfrac{dy}{dx}$ at $(1,2)$.;-4/5
+Inverse: $g'(b)=\frac{1}{f'(g(b))}$;$\dfrac{d}{dx}\arctan(3x)$;$\frac{3}{1+9x^2}$~$\frac{1}{1+9x^2}$~$\frac{3}{1+3x^2}$~$\frac{3}{\sqrt{1-9x^2}}$;$f(x)=x^3+x$ and $g=f^{-1}$. Find $g'(2)$.;1/4`);
+// AP-style set: question;figure;right~wrong
+const AP={0:R`
+Selected values of a continuous function $f$ are shown. What is the fewest number of solutions of $f(x)=2$ on $[0,7]$?;T$x$,0,2,5,7/$f(x)$,3,-1,4,1;3~1~2~0
+The graph of $f$ is shown. Find $\lim_{x\to2^-}f(x)$.;G0 1,2 3&2 1,5 4|o2 3|c2 1;$3$~$1$~$2$~does not exist
+The graph of $f$ is shown. Which statement is true?;G0 1,2 3&2 1,5 4|o2 3|c2 1;$f(2)=1$ but $\lim_{x\to2}f(x)$ does not exist~$f$ is continuous at $x=2$~$\lim_{x\to2}f(x)=1$~$f(2)=3$
+A tank's salt concentration after $t$ minutes is $C(t)=\dfrac{30t}{200+t}$ g/L. What does $\lim_{t\to\infty}C(t)=30$ mean?;;In the long run the concentration approaches 30 g/L~After 30 minutes it stops changing~It rises 30 g/L each minute~The tank holds 30 L`,
+1:R`
+Use the table. If $h(x)=f(g(x))$, find $h'(1)$.;T$x$,1,2/$f$,3,1/$f'$,-2,4/$g$,2,3/$g'$,5,7;$20$~$-10$~$4$~$28$
+Use the table. If $k(x)=\dfrac{f(x)}{g(x)}$, find $k'(1)$.;T$x$,1,2/$f$,3,1/$f'$,-2,4/$g$,2,3/$g'$,5,7;$-\frac{19}{4}$~$-\frac25$~$\frac{11}{4}$~$-\frac{19}{2}$
+The graph of $f$ is shown. If $h(x)=x\,f(x)$, find $h'(1)$.;G0 0,2 4,4 4,6 0;$4$~$2$~$3$~$6$
+The graph of $f$ is shown. Find $\dfrac{d}{dx}f(f(x))$ at $x=\tfrac12$.;G0 0,2 4,4 4,6 0;$4$~$2$~$1$~$0$
+$W(t)$ is the water in a tank, in liters, at $t$ minutes. Which best estimates $W'(3)$?;T$t$,0,2,4,7/$W(t)$,6,15,23,29;4 liters per minute~8 liters per minute~19 liters~3 liters per minute`};
+
+let S,mode,foe,map_,KEY='continuum2';
+const fresh=()=>({c:0,x:1,y:5,xp:0,hp:100,pot:2,ins:2,m:C.map(()=>[]),done:C.map(()=>0),box:C.map(()=>0)});
+const valid=s=>s&&C[s.c]&&Array.isArray(s.m)&&s.m.length==9&&Array.isArray(s.done)&&[s.x,s.y,s.xp,s.hp,s.pot,s.ins].every(Number.isFinite);
+try{S=JSON.parse(localStorage.getItem(KEY))}catch(e){}
+if(!valid(S))S=fresh();
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+const lvl=()=>1+Math.floor(S.xp/100),max=()=>80+20*lvl();
+const SP=[[3,2],[6,8],[10,2],[5,5],[9,6],[12,8]],GATE=[13,5],REST=[1,9],BOX=[13,1];
+const at=(x,y,p)=>p[0]==x&&p[1]==y;
+function tile(x,y){if(x<0||y<0||x>14||y>10)return 1;if([...SP,GATE,REST,BOX].some(p=>at(x,y,p)))return 0;if(x%4==2&&y%3==1||x==8&&y>6&&y<10)return 1;return (x*7+y*5+S.c*3)%5<2?2:0}
+function render(){const c=S.c,h=C[c][1];$('art').innerHTML='<canvas id="cv" width="600" height="440" style="width:100%;border-radius:8px"></canvas>';
+const g=$('cv').getContext('2d'),r=(x,y,w,ht,col)=>{g.fillStyle=col;g.fillRect(x,y,w,ht)};
+for(let x=0;x<15;x++)for(let y=0;y<11;y++){const t=tile(x,y),X=x*40,Y=y*40;r(X,Y,40,40,`hsl(${h} 35% ${t==1?18:t==2?34:46}%)`);
+if(t==2)for(let i=6;i<36;i+=10)r(X+i,Y+18+i%7,3,12,`hsl(${h} 50% 62%)`);if(t==1){g.fillStyle=`hsl(${h} 25% 32%)`;g.beginPath();g.moveTo(X+3,Y+36);g.lineTo(X+20,Y+4);g.lineTo(X+37,Y+36);g.fill()}}
+const person=([x,y],robe,hat)=>{const X=x*40,Y=y*40;r(X+11,Y+18,18,18,robe);r(X+13,Y+7,14,12,'#f1c9a5');r(X+9,Y+3,22,6,hat);r(X+16,Y+11,3,3,'#000');r(X+23,Y+11,3,3,'#000')};
+C[c][4].forEach((s,i)=>{person(SP[i],S.m[c].includes(i)?'#888':'#7a3fb0','#3d2063');if(!S.m[c].includes(i)){g.fillStyle='#ffd24a';g.font='bold 18px sans-serif';g.fillText('!',SP[i][0]*40+32,SP[i][1]*40+14)}});
+r(GATE[0]*40+4,GATE[1]*40,32,40,S.done[c]?'#ffd24a':'#241232');r(GATE[0]*40+12,GATE[1]*40+12,5,5,'#f33');r(GATE[0]*40+23,GATE[1]*40+12,5,5,'#f33');
+r(REST[0]*40+14,REST[1]*40+5,12,30,'#6ff');if(!S.box[c]){r(BOX[0]*40+7,BOX[1]*40+14,26,20,'#a8691f');r(BOX[0]*40+18,BOX[1]*40+20,5,7,'#ffd24a')}
+person([S.x,S.y],'#1d5fd0','#c0392b')}
+function hud(){return `<p><b>Level ${lvl()}</b> · HP ${S.hp}/${max()} · XP ${S.xp%100}/100 · Potions ${S.pot} · Insight ${S.ins}</p>`}
+function tex(){if(window.MathJax&&MathJax.startup)MathJax.startup.promise.then(()=>MathJax.typesetPromise([$('v')]))}
+const fmt=h=>h.replace(/\$([^$]+)\$([,.;:?!)]?)/g,(_,m,p)=>`<span class="nw">$\\displaystyle ${m}$${p}</span>`);
+function show(html,buttons=[]){const v=$('v');v.innerHTML=fmt(html);buttons.forEach(([t,f],i)=>{const b=document.createElement('button');b.className='o';b.innerHTML=`${i+1}. ${fmt(t)}`;b.onclick=f;v.append(b)});tex()}
+addEventListener('keydown',e=>{if(e.repeat||e.ctrlKey||e.metaKey||e.altKey)return;const btns=document.querySelectorAll('#v .o');if(e.target.id=='a'){if(e.key=='Enter'){e.preventDefault();btns[0]?.click()}return}if(/INPUT|TEXTAREA/.test(e.target.tagName))return;if(/^[1-9]$/.test(e.key)&&btns[e.key-1]){e.preventDefault();btns[e.key-1].click()}});
+function world(msg=''){mode='walk';save();render();const c=S.c;
+show(hud()+`<h2>${C[c][0]}</h2><p>${msg||C[c][2]}</p><p class="small">Move with arrow keys, WASD or the pad. Talk to masters (!), search the tall grass for XP, rest at the blue crystal, and enter the dark gate after every lesson.</p><div class="pad">${[['▲',0,-1],['◀',-1,0],['▼',0,1],['▶',1,0]].map(d=>`<button aria-label="move ${d[0]}" onclick="move(${d[1]},${d[2]})">${d[0]}</button>`).join('')}</div>`,
+[c>0&&['Travel back',()=>travel(c-1)],S.done[c]&&c<8&&['Travel on to '+C[c+1]?.[0],()=>travel(c+1)]].filter(Boolean))}
+function travel(c){S.c=c;S.x=1;S.y=5;world()}
+function move(dx,dy){if(mode!='walk')return;const x=S.x+dx,y=S.y+dy,c=S.c,i=SP.findIndex((p,i)=>i<C[c][4].length&&at(x,y,p));
+if(i>=0)return talk(i);
+if(at(x,y,GATE)){const n=C[c][4].length;return S.m[c].length<n?world(`The gate is sealed. Lessons learned: ${S.m[c].length}/${n}.`):startBoss()}
+if(tile(x,y)==1)return;S.x=x;S.y=y;
+if(at(x,y,REST)){S.hp=max();S.pot=Math.max(S.pot,2);S.ins=Math.max(S.ins,2);return world('The crystal restores you and refills your supplies.')}
+if(at(x,y,BOX)&&!S.box[c]){S.box[c]=1;S.pot+=2;S.ins++;return world('A chest: 2 potions and 1 Insight.')}
+if(tile(x,y)==2&&Math.random()<.18)return encounter();
+save();render()}
+addEventListener('keydown',e=>{if(/INPUT|TEXTAREA/.test(e.target.tagName))return;const d={ArrowUp:[0,-1],w:[0,-1],ArrowDown:[0,1],s:[0,1],ArrowLeft:[-1,0],a:[-1,0],ArrowRight:[1,0],d:[1,0]}[e.key];if(d&&mode=='walk'){e.preventDefault();move(...d)}});
+function talk(i){mode='talk';const s=C[S.c][4][i];art(S.c,false);
+show(`<h2>${s[0]}</h2><p class="tip">${s[1]}</p><p>Answer to seal the lesson.</p>`,[['Take the trial',()=>{foe={name:s[0]+'’s trial',hp:1,q:[mc(s)],master:i};battle()}],['Walk away',()=>world()]])}
+const mc=s=>({q:s[2],o:s[3]});
+const apq=c=>(AP[c]||'').trim().split('\n').filter(Boolean).map(l=>{const [q,f,o]=l.split(';');return{q,f,o}});
+const shuffle=a=>a.sort(()=>Math.random()-.5);
+function encounter(){const c=S.c,sk=C[c][4],hard=apq(c),ready=S.m[c].length*2>=sk.length&&hard.length;
+foe={name:ready?'Undefined Horror':'Undefined Wisp',hp:ready?2:1,q:shuffle(ready?hard:sk.map(mc))};battle()}
+function startBoss(){const c=S.c,q=[...C[c][4].map(s=>({q:s[4],ans:s[5]})),...apq(c)];foe={name:C[c][3],hp:q.length,q,boss:1};battle()}
+function fig(f){if(!f)return'';if(f[0]=='T')return'<table>'+f.slice(1).split('/').map(r=>'<tr>'+r.split(',').map(x=>`<td>${x}</td>`).join('')+'</tr>').join('')+'</table>';
+const P=(x,y)=>[30+x*45,200-y*36],[lines,...dots]=f.slice(1).split('|');let s='';
+for(let i=0;i<=6;i++)s+=`<path d="M${P(i,0)}L${P(i,5)}" stroke="currentColor" opacity=".2"/><text x="${P(i,0)[0]-4}" y="218" fill="currentColor">${i}</text>`;
+for(let j=0;j<=5;j++)s+=`<path d="M${P(0,j)}L${P(6,j)}" stroke="currentColor" opacity=".2"/><text x="12" y="${P(0,j)[1]+4}" fill="currentColor">${j}</text>`;
+lines.split('&').forEach(l=>s+=`<path d="M${l.split(',').map(p=>P(...p.split(' ').map(Number))).join('L')}" fill="none" stroke="#e0752d" stroke-width="3"/>`);
+dots.forEach(d=>{const p=P(...d.slice(1).split(' ').map(Number));s+=`<circle cx="${p[0]}" cy="${p[1]}" r="5" stroke="#e0752d" stroke-width="3" fill="${d[0]=='c'?'#e0752d':'var(--bg)'}"/>`});
+return `<svg class="graph" viewBox="0 0 320 225" role="img" aria-label="graph">${s}</svg>`}
+function battle(msg=''){mode='battle';art(S.c,true,foe.boss);
+if(!foe.cur){foe.cur=foe.q.shift();if(foe.cur.o){const o=foe.cur.o.split('~');foe.cur.right=o[0];foe.cur.list=shuffle(o)}}
+const q=foe.cur,head=hud()+`<h2>${foe.name} <span class="small">(${foe.hp} hit${foe.hp>1?'s':''} left)</span></h2><p>${msg}</p><p>${q.q}</p>${fig(q.f)}`;
+const items=[S.pot&&['Drink a potion (+60 HP)',()=>{S.pot--;S.hp=Math.min(max(),S.hp+60);battle('You drink a potion.')}],
+S.ins&&q.list?.length>2&&['Use Insight (remove 2 wrong answers)',()=>{S.ins--;q.list=shuffle([q.right,q.list.find(a=>a!=q.right)]);battle('Dot sharpens your sight.')}],
+!foe.boss&&!('master'in foe)&&['Flee',()=>world('You slip away.')]].filter(Boolean);
+if(q.list)return show(head,[...q.list.map(a=>[a,()=>strike(a==q.right,q.right)]),...items]);
+show(head+'<input id="a" aria-label="Your answer" autocomplete="off" autocapitalize="off" placeholder="e.g. 3/4, 2pi, e^x*ln(x)">',[['Strike',()=>strike(same($('a').value,q.ans),q.ans)],...items])}
+function strike(ok,right){const q=foe.cur;let msg;
+if(ok){foe.hp--;foe.cur=null;msg='Defined! Your strike lands.'}
+else{S.hp-=foe.boss?35:25;msg=q.o?'Wrong. It strikes you. Try again.':`Missed. The answer was ${right}.`;if(!q.o){foe.q.push(q);foe.cur=null}}
+if(S.hp<=0){S.hp=max();S.x=REST[0];S.y=REST[1]-1;return world('You fall, and wake beside the crystal. Your XP is safe.')}
+if(foe.hp>0)return battle(msg);
+const c=S.c,up=lvl(),xp=foe.boss?150:'master'in foe?40:foe.name.includes('Horror')?35:15;S.xp+=xp;
+if('master'in foe&&!S.m[c].includes(foe.master))S.m[c].push(foe.master);
+if(foe.boss)S.done[c]=1;
+world(`Victory. +${xp} XP.${lvl()>up?' Level up!':''}${foe.boss?(c<8?' A fragment of the Great Theorem is yours.':' The Remainder shrinks. The Great Theorem is whole, error term and all.'):''}`)}
+function skip(){if(mode=='battle'){foe.hp=1;return strike(true)}const c=S.c,n=C[c][4].length;if(S.m[c].length<n){S.m[c]=C[c][4].map((_,i)=>i);return world('Testing: all lessons learned.')}S.done[c]=1;travel(Math.min(8,c+1))}
+function saves(){mode='menu';show(`<h2>Save and load</h2><p>Progress saves in this browser. Copy this code to back it up.</p><textarea id="t" rows="3" aria-label="Save code">${btoa(JSON.stringify(S))}</textarea><p id="m"></p>`,[['Load the code above',()=>{try{const s=JSON.parse(atob($('t').value.trim()));if(!valid(s))throw 0;S=s;world('Save loaded.')}catch(e){$('m').textContent='That isn’t a valid save code for this version.'}}],['Back',()=>world()]])}
+world();
+</script></body></html>
