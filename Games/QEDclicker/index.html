@@ -99,8 +99,8 @@ button{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-web
 <label>Buy <select id="mode"><option value="one">1</option><option value="rank">to next rank</option><option value="max">max</option><option value="custom">custom</option></select></label>
 <input id="amt" type="number" min="1" value="10" aria-label="Custom amount">
 <div id="tabs"></div><div id="shop"></div></section>
-<section><h2>Quests</h2><div id="quests"></div><div id="study"></div><small id="timer"></small></section>
-<section><h2>Mathematicians</h2><div id="recruit"></div><div id="heroes"></div></section>
+<section><h2>Quests</h2><div id="whoKey"></div><div id="quests"></div><div id="study"></div><small id="timer"></small></section>
+<section><h2>Mathematicians</h2><label>Invite <select id="rmode"><option value="one">1</option><option value="max">max</option><option value="custom">custom</option></select></label> <input id="ramt" type="number" min="1" value="10" aria-label="Number of invitations"><div id="recruit"></div><div id="heroes"></div></section>
 <section><h2>Save</h2>
 <small>Autosaves in this browser. Copy the text to keep an offline backup.</small>
 <textarea id="box" aria-label="Save string"></textarea>
@@ -149,15 +149,41 @@ const CAP=[10,8,5], POWER=[.1,.25,.75], RARITY=['Common','Rare','Legendary'];
 const HEROES=[['Brahmagupta',0,'a'],['Fibonacci',0,'a'],['al-Khwarizmi',0,'g'],['Cardano',0,'g'],
 ['Euclid',1,'a'],['Germain',1,'a'],['Abel',1,'g'],['Galois',1,'g'],
 ['Gauss',2,'a'],['Euler',2,'a'],['Noether',2,'g']];
-const QUESTS=[
-{name:'Infinitely many primes',need:'Count 1,000 in total',ok:()=>S.total>=1000,reward:'Euclid, bonus ×1.2',give:()=>add(4),mult:1.2},
-{name:'Sum from 1 to 100',need:'Own 25 tally marks',ok:()=>units(0)>=25,reward:'10 invitations',give:()=>S.inv+=10,mult:1},
-{name:'√2 is irrational',need:'Count 100,000 in total',ok:()=>S.total>=1e5,reward:'15 invitations, bonus ×1.5',give:()=>S.inv+=15,mult:1.5}];
+// stage: [step, lemmas, minutes, mathematician index or -1]
+const Q=(name,need,mult,stages)=>({name,need,mult,stages});
+const QUESTS=[Q('Infinitely many primes',1e3,1.2,[['Assume the list is finite',0,2,-1],['Multiply them and add one',3,10,-1]]),
+Q('Sum from 1 to 100',1e4,1.1,[['Pair the ends',2,5,-1],['Generalise to n',5,20,-1]]),
+Q('√2 is irrational',1e5,1.5,[['Suppose it is a fraction',5,15,4],['Both parts are even',10,60,4]]),
+Q('The Basel problem',1e8,2,[['Estimate the sum',15,60,-1],['Factor the sine',30,240,9],['Reach π²/6',40,480,9]]),
+Q('Fermat’s Last Theorem',1e12,5,[['The case n = 4',30,240,-1],['Germain’s approach',60,720,5],['Elliptic curves',120,1440,8],['Close the gap',200,2880,9]])];
+const TRIPS=[['Library visit',15,2,2,.05],['Seminar',60,6,5,.15],['Conference',480,30,25,.6],['Sabbatical',1440,70,60,1]];
+const CUR=[['Möbius strip','Expeditions find 25% more lemmas'],['Klein bottle','+20% to k'],['Menger sponge','Proof stages are 20% faster'],['Penrose triangle','Clicks give twice as much'],['Tesseract','Makers work 25% faster']];
+const CH=[['No clicking','Clicking gives nothing.',1e12,10,'Clicks give twice as much'],['Arithmetic only','Only Arithmetic items can be bought.',1e10,15,'Base × 2'],['No makers','Makers cannot be bought or used.',1e12,25,'Makers 50% faster']];
+const cur=i=>S.cur[i]?Math.sqrt(S.cur[i]):0;
+const won=i=>S.won.includes(i)?1:0;
+const pick=()=>+($('who')?.value??S.h.findIndex(x=>x));
+const clock=t=>{const x=Math.max(0,Math.ceil((t-Date.now())/1000));return x<60?x+'s':x<3600?Math.ceil(x/60)+' min':(x/3600).toFixed(1)+' h'};
+function stageStart(i){
+  const q=QUESTS[i],st=q.stages[S.stage[i]||0];
+  if(S.proof||S.done.includes(i)||S.total<q.need||S.lem<st[1]||(st[3]>=0&&!S.h[st[3]]))return;
+  S.lem-=st[1];S.proof={i,end:Date.now()+st[2]*60000/(1+.2*cur(2))};
+}
+function finishQuests(){
+  if(S.proof&&Date.now()>=S.proof.end){
+    const i=S.proof.i,q=QUESTS[i];S.stage[i]=(S.stage[i]||0)+1;S.proof=null;
+    if(S.stage[i]>=q.stages.length){S.done.push(i);S.inv+=5*(i+1);if(i===0)add(4);say(`Proved: ${q.name}. ∎`)}else say(`${q.name}: stage complete.`);
+  }
+  if(S.exp&&Date.now()>=S.exp.end){
+    const t=TRIPS[S.exp.t],lem=Math.round(t[2]*(1+.1*Math.max(0,level(S.exp.h)))*(1+.25*cur(0)));
+    S.lem+=lem;S.inv+=t[3];let found='';
+    if(rand()<t[4]){const c=Math.floor(rand()*CUR.length);S.cur[c]=(S.cur[c]||0)+1;found=` and a ${CUR[c][0]}`}
+    S.exp=null;say(`${t[0]} done: ${lem} lemmas, ${t[3]} invitations${found}.`);
+  }
+  if(S.ch>=0&&S.total>=CH[S.ch][2]){const c=CH[S.ch];S.won.push(S.ch);S.thm+=c[3];S.earned+=c[3];S.ch=-1;say(`Proved the challenge ${c[0]}: +${c[3]} Theorems.`)}
+}
 
 const info=t=>`<button class="i" data-tip="${t}" aria-label="About this">?</button>`;
-const QTIPS=['Euclid showed that any finite list of primes misses at least one.',
-'Pairing 1 with 100, 2 with 99 and so on gives 50 pairs of 101, which is 5,050.',
-'No fraction of whole numbers squares to exactly 2.'];
+const QTIPS=['Euclid showed that any finite list of primes misses at least one.','The formula is n(n+1)/2.','No fraction of whole numbers squares to exactly 2.','Euler solved it in 1734.','Andrew Wiles’s proof was published in 1995.'];
 const HTIPS=['Set out rules for arithmetic with zero in the year 628.','His Liber Abaci (1202) helped spread Hindu-Arabic numerals in Europe.',
 'Wrote influential books on algebra and arithmetic in Baghdad.','Published the general solution of the cubic in 1545.',
 'His Elements organised geometry and number theory from axioms.','Made major progress on Fermat’s Last Theorem.',
@@ -168,8 +194,6 @@ const GROUPS=['Special numbers','Totals','Time','Mathematicians',...BRANCH];
 const ACH=[],PCT={};
 // id, group, name, fact, bonus %, goal, current value, unit
 const A=(id,g,name,why,pct,goal,get,unit)=>{ACH.push({id,g,name,why,pct,goal,get,unit});PCT[id]=pct};
-[[0,0,[1,6,28,64,100],'tally marks'],[1,2,[1,6,28,64,100],'abacuses'],[2,3,[1,6,28,64,100],'multiplication tables'],[3,10,[2,5,17,42],'variables']]
-.forEach(([k,i,goals,unit])=>goals.forEach(v=>A(k+':'+v,0,`${v}: ${unit}`,'A special number of a classic item.',1,v,()=>units(i),unit)));
 [[100,'100 is the sum of the first ten odd numbers.'],[1729,'The smallest sum of two positive cubes in two ways.'],[6174,'Kaprekar’s constant.'],[40320,'8 factorial.'],[142857,'Multiply by 2 to 6 and the digits rotate.']]
 .forEach(([v,w])=>A('4:'+v,0,`Count ${v}`,w,2,v,()=>S.total,'counted'));
 for(let e=3;e<=99;e+=3)A('t'+e,1,`Ten to the ${e}`,`A 1 followed by ${e} zeros.`,1,10**e,()=>S.total,'counted');
@@ -177,6 +201,9 @@ for(let e=3;e<=99;e+=3)A('t'+e,1,`Ten to the ${e}`,`A 1 followed by ${e} zeros.`
 [3,6,9,11].forEach(v=>A('h'+v,3,`Circle of ${v}`,'Mathematics is a shared effort.',2,v,()=>S.h.filter(x=>x).length,'mathematicians'));
 [10,100,500,1000,2500,5000,10000,20000,30000,50000].forEach(v=>A('r'+v,3,`${v} recruits`,'Large samples settle toward expected values.',1,v,()=>S.recruits,'recruits'));
 NAMES.forEach((name,i)=>[1,16,64,256,1024].forEach((v,t)=>A('i'+i+':'+v,4+Math.floor(i/10),`${name} ${['I','II','III','IV','V'][t]}`,TIPS[i],.25*(t+1),v,()=>units(i),'owned')));
+const FACT2=['Five-bar gates group tallies for quick reading.', 'The Chinese used red and black rods for positive and negative.', 'The Japanese soroban has one upper bead per column.', 'A 12 by 12 table has only 78 different products.', 'The long division bracket has no single agreed name.', 'The line in a fraction is called a vinculum.', 'Some countries write a decimal comma.', 'John Napier also introduced logarithms.', 'Henry Briggs published base 10 tables.', 'Engineers carried slide rules on Apollo missions.', 'Descartes popularised x for unknowns.', 'Diophantus used early symbols in equations.', 'The word means many terms.', 'Babylonians solved quadratic problems by recipe.', 'Leibniz was an early user of the word function.', 'The word comes from Latin for carrier.', 'Arthur Cayley developed matrix algebra.', 'A Rubik’s cube’s moves form a group.', 'The whole numbers are the standard example.', 'There is a finite one for every prime power.', 'A point has zero dimensions.', 'Parallel lines can meet on a sphere’s great circles.', 'No compass and straightedge method trisects every angle.', 'Triangles are rigid, so bridges use them.', 'Among equal perimeters, the circle encloses most area.', 'A 65537-gon is constructible.', 'Euler’s formula links vertices, edges and faces.', 'Planets orbit along ellipses.', 'Earth’s surface is a two-dimensional example.', 'The Koch snowflake has infinite length around finite area.', 'Zero factorial equals one.', 'Anagrams are a familiar example.', 'A 6 from 49 lottery has 13,983,816 choices.', 'It appeared in China centuries before Pascal.', 'London surely has two people with equal hair counts.', 'Sudoku grids are a special kind.', 'Road maps and social networks can both be modeled.', 'Ramanujan studied their surprising patterns.', 'Abraham de Moivre used them early on.', 'The value R(5,5) is still unknown.', 'A square number has an odd count of them.', 'There is no largest one.', 'The sieve needs checks only up to the square root.', 'It is one of the oldest algorithms still used.', 'Weekdays repeat every seven days.', 'No odd one has ever been found.', 'Pythagorean triples solve one such equation.', 'Gauss called it his golden theorem.', 'They are used in cryptography.', 'The Riemann hypothesis concerns it.', 'A run of heads is more common than people expect.', 'Opposite faces of a standard die add to seven.', 'The French suits date to the fifteenth century.', 'A casino game usually has a negative one for players.', 'Bayes’ theorem reverses the condition.', 'Its shape is fixed by mean and spread.', 'Jacob Bernoulli proved an early version.', 'In three dimensions a walker may never return.', 'Text predictors once relied on them.', 'Einstein analysed it in 1905.', 'Fibonacci numbers form a famous one.', 'Zeno’s paradoxes puzzle over them.', 'Newton called them fluxions.', 'It multiplies rates along a chain.', 'The symbol is a stretched S.', 'The harmonic one grows without bound.', 'Calculators can use polynomials like these.', 'They model heat, waves and populations.', 'They are used in audio compression.', 'It explains the shape of a hanging chain.', 'Questions and commands are not ones.', 'Three variables need eight rows.', 'All men are mortal is a classic premise.', 'Some are now checked by computer.', 'It works like a line of falling dominoes.', 'The empty one has no members.', 'Euclid called some of his postulates.', 'The halting problem defeats every one.', 'The continuum is larger than the naturals.', 'Gödel published it in 1931.'];
+const LF={t:['Powers of ten','A googol is ten to the hundredth power.'],d:['Days played','Some conjectures have stayed open for centuries.'],h:['Circle of mathematicians','Marin Mersenne linked scholars by letter.'],r:['Recruiting','The Bourbaki group published under one shared name.'],p:['Fresh starts','Peano built the natural numbers from a few axioms.']};
+const ladder=a=>a.id[0]==='i'?a.id.split(':')[0]:LF[a.id[0]]?a.id[0]:a.id;
 const achPct=()=>S.ach.reduce((t,id)=>t+(PCT[id]||0),0);
 function check(){
   S.n=Math.min(S.n,1e300);S.total=Math.min(S.total,1e300);
@@ -186,53 +213,53 @@ function check(){
 
 // [name, cost, what it does]
 const AX=[['Successor',3,'Start each run with 10 tally marks and 1,000 count.'],
-['Identity',6,'Makers survive a reset.'],['Well-ordering',10,'Opened branches stay open.'],
+['Identity',6,'Keep the square root of your makers through a reset.'],['Well-ordering',10,'Opened branches stay open.'],
 ['Recursion',15,'Automation is available from the start.'],['Commutativity',20,'Clicks give 5 times as much.'],
-['Borrowing',12,'Your debt limit is 10 times larger.'],
+['Borrowing',12,'While your count is below zero, production is tripled.'],
 ['Euclidean',25,'k × 3. Excludes Hyperbolic.'],['Hyperbolic',25,'Exponent +0.03. Excludes Euclidean.'],
 ['Infinity',10,'Repeatable: +25% to k. The price doubles each time.']];
 const has=i=>S.ax.includes(i);
 const axCost=i=>i===8?10*2**S.inf:AX[i][1];
 const blocked=i=>(i===6&&has(7))||(i===7&&has(6));
 const axK=()=>(1+.01*S.earned)*(has(6)?3:1)*(1+.25*S.inf);
-const debt=()=>S.resets?60*rate()*(has(5)?10:1):0;
+const debt=()=>S.resets?3600*rate():0;
 const gainT=()=>S.total>=1e15?Math.floor((Math.log10(S.total)-8)**2/4):0;
 function buyAxiom(i){
   if(S.thm<axCost(i)||blocked(i)||(i<8&&has(i)))return;
   S.thm-=axCost(i);if(i===8)S.inf++;else S.ax.push(i);
 }
-function prestige(){
-  const g=gainT();if(!g)return;
+function prestige(){const g=gainT();if(g){restart(g);say(`Proved the Integers: +${g} Theorems.`)}}
+function restart(g){
   const old=S,next=fresh();
-  for(const key of ['h','team','inv','invT','pr','pl','fav','seed','done','ach','study','played','recruits','mode','amt','ax','inf'])next[key]=old[key];
-  next.thm=old.thm+g;next.earned=old.earned+g;next.resets=old.resets+1;
+  for(const key of ['h','team','inv','invT','pr','pl','fav','seed','done','ach','study','played','recruits','mode','amt','ax','inf','rmode','ramt','stage','proof','exp','lem','cur','won'])next[key]=old[key];
+  next.thm=old.thm+g;next.earned=old.earned+g;next.resets=old.resets+(g?1:0);
   // the exclusive choice is refunded so it can be made again
   [6,7].forEach(i=>{if(next.ax.includes(i))next.thm+=AX[i][1]});
   next.ax=next.ax.filter(i=>i!==6&&i!==7);
   if(next.ax.includes(0)){next.own[0]=10;next.n=next.total=1000}
-  if(next.ax.includes(1))next.mk=old.mk;
+  if(next.ax.includes(1))next.mk=old.mk.map(x=>Math.floor(Math.sqrt(x)));
   if(next.ax.includes(2))next.br=old.br;
   next.team=next.team.slice(0,3);
-  S=next;save();say(`Proved the Integers: +${g} Theorems.`);
+  S=next;save();
 }
 [1,5,10,25,50,100].forEach(v=>A('p'+v,1,`${v} resets`,'Starting over with better axioms.',3,v,()=>S.resets,'resets'));
 
 const fresh=()=>({v:1,n:0,total:0,own:NAMES.map(()=>0),gen:NAMES.map(()=>0),mk:NAMES.map(()=>0),tab:0,br:[],mode:'one',amt:10,auto:false,h:HEROES.map(()=>0),team:[],inv:10,invT:0,
-pr:0,pl:0,fav:8,seed:(Math.random()*2**32)>>>0,done:[],ach:[],thm:0,earned:0,resets:0,ax:[],inf:0,played:0,recruits:0,ag:0,study:null,t:Date.now()});
+pr:0,pl:0,fav:8,seed:(Math.random()*2**32)>>>0,done:[],ach:[],thm:0,earned:0,resets:0,ax:[],inf:0,rmode:'one',ramt:10,stage:[],proof:null,exp:null,lem:0,cur:[],won:[],ch:-1,played:0,recruits:0,ag:0,study:null,t:Date.now()});
 let S=fresh();
 
 const level=i=>S.h[i]?Math.floor(Math.log2(S.h[i])):-1;
 // full strength up to the soft level, then each level adds less
 const strength=i=>{const L=level(i)+1,k=CAP[HEROES[i][1]]+1;return L<=k?L:k+5*soft(L-k,5)};
 const boost=b=>S.team.reduce((s,i)=>s+(HEROES[i][2]===b?strength(i)*POWER[HEROES[i][1]]:0),1);
-const base=()=>{let t=0;for(let j=0;j<10;j++)t+=.2*8**j*eff(j);return t*boost('a')*(1+.1*lv(19))};
+const base=()=>{let t=0;for(let j=0;j<10;j++)t+=.2*8**j*eff(j);return t*boost('a')*(1+.1*lv(19))*(1+won(1))};
 const mult=()=>(1+.25*power_(1))*boost('g')*(1+.1*lv(14));
 const power=()=>1+.02*Math.log2(1+power_(2))+.005*lv(29)+(has(7)?.03:0);
-const bonus=()=>S.done.reduce((t,i)=>t*QUESTS[i].mult,1)*(1+achPct()/100)*(1+.02*power_(4))*(1+.02*power_(7))*(1+.01*power_(3)*S.team.length*(S.team.length-1)/2)*(1+.1*lv(24))*(1+.25*lv(49))*(1+.5*lv(79))*axK();
-const rate=()=>(base()*mult())**power()*bonus();
-const clickGain=()=>Math.max(1,rate()*(.05+.01*lv(4)))*(has(4)?5:1);
+const bonus=()=>S.done.reduce((t,i)=>t*QUESTS[i].mult,1)*(1+achPct()/100)*(1+.02*power_(4))*(1+.02*power_(7))*(1+.01*power_(3)*S.team.length*(S.team.length-1)/2)*(1+.1*lv(24))*(1+.25*lv(49))*(1+.5*lv(79))*axK()*(1+.2*cur(1));
+const rate=()=>(base()*mult())**power()*bonus()*(has(5)&&S.n<0?3:1);
+const clickGain=()=>S.ch===0?0:(1+cur(3))*(1+won(0))*Math.max(1,rate()*(.05+.01*lv(4)))*(has(4)?5:1);
 const legend=()=>.02+.03*soft(rank(power_(5)+1),10);
-const makeRate=i=>S.mk[i]*2**rank(S.mk[i])*.001*(1+.05*power_(6))*(1+.2*lv(59))*(1+.1*lv(64));
+const makeRate=i=>(S.ch===2?0:1+.25*cur(4))*(1+.5*won(2))*S.mk[i]*2**rank(S.mk[i])*.001*(1+.05*power_(6))*(1+.2*lv(59))*(1+.1*lv(64));
 // what: 0 = the item, 1 = its maker
 function deal(i,what){
   const b=Math.floor(i/10),j=i%10;
@@ -246,7 +273,7 @@ function deal(i,what){
 }
 function buy(i,what){
   const d=deal(i,what);
-  if(!isOpen(Math.floor(i/10))||!d.ok)return;
+  if(!isOpen(Math.floor(i/10))||!d.ok||(S.ch===1&&i>=10)||(S.ch===2&&what))return;
   S.n-=d.cost;(what?S.mk:S.own)[i]+=d.k;
 }
 const shown=i=>i%10===0||units(i)>0||units(i-1)>0;
@@ -277,6 +304,11 @@ function add(i){
     S.h[i]++;
   if(S.h[i]===1&&S.team.length<slots())S.team.push(i);
 }
+function recruitMany(){
+  const k=Math.min(S.inv,S.rmode==='max'?S.inv:S.rmode==='custom'?S.ramt:1);
+  for(let n=0;n<k;n++)recruit();
+  if(k>1)say(`${k} recruits joined you.`);
+}
 function recruit(){
   if(S.inv<1)return;
   S.inv--;S.recruits++;S.pr++;S.pl++;
@@ -296,11 +328,12 @@ function advance(sec){
   const steps=sec>1?100:1,dt=sec/steps;
   for(let n=0;n<steps;n++){
     NAMES.forEach((x,i)=>S.gen[i]+=makeRate(i)*dt);
-    const gain=rate()*dt;S.n=Math.min(1e300,S.n+gain);S.total=Math.min(1e300,S.total+gain);
+    let gain=rate()*dt;if(has(5)&&S.n<0&&S.n+gain>0)gain=-S.n+(S.n+gain)/3;S.n=Math.min(1e300,S.n+gain);S.total=Math.min(1e300,S.total+gain);
   }
   const every=60/(1+.1*rank(power_(5)+1)+.1*lv(54));
   S.invT+=sec;const k=Math.floor(S.invT/every);S.inv+=k;S.invT-=k*every;
   if(S.study&&Date.now()>=S.study.end){add(S.study.i);say(`Study finished: one more ${HEROES[S.study.i][0]}.`);S.study=null}
+  finishQuests();
 }
 
 const encode=()=>{S.t=Date.now();return btoa(JSON.stringify(S))};
@@ -318,6 +351,7 @@ function decode(str){
   for(const key of ['own','gen','mk'])if(Array.isArray(d[key])&&d[key].length===10){const a=NAMES.map(()=>0);d[key].forEach((v,i)=>a[MAP[i]]=v);d[key]=a}
   const out=Object.assign(fresh(),d);
   if(!BRANCH[out.tab])out.tab=0;
+  if(![out.lem,out.ramt].every(num)||![out.stage,out.cur,out.won].every(Array.isArray)||!(out.ch===-1||CH[out.ch])||(out.proof&&!QUESTS[out.proof.i])||(out.exp&&!TRIPS[out.exp.t]))throw Error('bad save');
   if(![out.thm,out.earned,out.resets,out.inf].every(num)||!Array.isArray(out.ax)||!out.ax.every(i=>AX[i]))throw Error('bad save');
   if(![out.own,out.gen,out.mk].every(a=>Array.isArray(a)&&a.length===NAMES.length&&a.every(num))||!Array.isArray(out.br)||!num(out.amt)||!['one','rank','max','custom'].includes(out.mode))throw Error('bad save');
   return out;
@@ -352,7 +386,7 @@ function render(){
     k:['Constant',bonus(),'From quests, achievements, Combinatorics, Number theory and Logic.']};
   for(const v in vals){const el=$('v'+v),[name,x,why]=vals[v];el.dataset.tip=`${name} (${v}) = ${v==='e'?x.toFixed(3):fmt(x)}. ${why}`}
   $('ps').textContent=`${fmt(rate())} per second`;
-  $('mode').value=S.mode;
+  $('mode').value=S.mode;$('rmode').value=S.rmode;
   const tabs=BRANCH.map((name,b)=>`<button data-a="tab" data-i="${b}" data-tip="${BTIP[b]}" class="${b===S.tab?'on':''} ${!isOpen(b)&&GATES[b][2]()?'ready':''}">${isOpen(b)?ICON[b]:'🔒'} ${name}</button>`).join('');
   const b=S.tab;
   let body='';
@@ -366,14 +400,25 @@ function render(){
   }
   set('tabs',tabs);
   set('shop',body+(isOpen(7)||has(3)?btn('auto',`Automation ${S.auto?'on':'off'}`):''));
-  set('quests',QUESTS.map((q,i)=>row(q.name+info(QTIPS[i]),`${q.need}. Reward: ${q.reward}`,
-    S.done.includes(i)?'∎':btn('quest','Prove',q.ok(),i))).join(''));
+  const owned0=HEROES.map((h,i)=>i).filter(i=>S.h[i]);
+  set('quests',`<p>Lemmas: ${S.lem}</p><h2>Proofs</h2>`+QUESTS.map((q,i)=>{
+    const n=S.stage[i]||0,st=q.stages[n],title=q.name+info(QTIPS[i]);
+    if(S.done.includes(i))return row(title,`k × ${q.mult}`,'∎','got');
+    const who=st[3]>=0?`, needs ${HEROES[st[3]][0]}`:'';
+    return row(title,`Stage ${n+1} of ${q.stages.length}: ${st[0]}. ${st[1]} lemmas, ${st[2]} min${who}. Count ${fmt(q.need)}. Reward: k × ${q.mult}`,
+      S.proof?.i===i?'Working':btn('prove','Start',!S.proof&&S.total>=q.need&&S.lem>=st[1]&&(st[3]<0||S.h[st[3]]>0),i))}).join('')
+  +'<h2>Expeditions</h2>'+(S.exp?row(TRIPS[S.exp.t][0],`${HEROES[S.exp.h][0]} is away`,''):!owned0.length?'<small>Recruit a mathematician first.</small>':
+    TRIPS.map((t,i)=>row(t[0],`${t[1]} min: ${t[2]}+ lemmas, ${t[3]} invitations, ${t[4]*100}% curiosity`,btn('trip','Send',true,i))).join(''))
+  +'<h2>Challenges</h2>'+(S.resets?CH.map((c,i)=>row(c[0],`${c[1]} Count ${fmt(c[2])}. Reward: ${c[3]} Theorems, ${c[4]}`,
+    won(i)?'✓':S.ch===i?btn('quit','Abandon'):btn('challenge','Begin',S.ch<0,i),won(i)?'got':'')).join(''):'<small>Prestige once to open challenges.</small>')
+  +'<h2>Curiosities</h2>'+CUR.map((c,i)=>S.cur[i]?row(`${c[0]} × ${S.cur[i]}`,c[1]+', with diminishing returns for extras',''):'').join(''));
+  if(owned0.length&&$('whoKey')!==null){set('whoKey',`<label>Expedition leader <select id="who">${owned0.map(i=>`<option value="${i}">${HEROES[i][0]}</option>`).join('')}</select></label>`)}
   const owned=HEROES.map((h,i)=>i).filter(i=>S.h[i]);
   const studyable=owned.filter(i=>HEROES[i][1]<2);
   set('study',S.study?row(`Studying ${HEROES[S.study.i][0]}`,'Earns one copy','')
     :studyable.length?row('Study with a mathematician'+info('Spaced, repeated study helps memory last.'),'10 minutes for one copy',
       `<div><select id="pick">${studyable.map(i=>`<option value="${i}">${HEROES[i][0]}</option>`).join('')}</select> ${btn('study','Start')}</div>`):'');
-  $('timer').textContent=S.study?`${Math.max(0,Math.ceil((S.study.end-Date.now())/1000))} seconds left`:'';
+  $('timer').textContent=[['Study',S.study],['Proof',S.proof],['Expedition',S.exp]].filter(x=>x[1]).map(x=>`${x[0]}: ${clock(x[1].end)}`).join(' · ');
   set('recruit',`<p>${btn('recruit',`Recruit (${S.inv} invitations)`,S.inv>0)}<small>One new invitation every minute.</small></p>
     Pigeonhole meter${info('Pigeonhole principle: put more items than boxes and some box holds at least two.')}: legendary within ${Math.max(1,pity()-S.pl)}, rare within ${10-S.pr}<progress max="50" value="${S.pl}"></progress>
     <label>Favorite legendary <select id="fav">${HEROES.map((h,i)=>h[1]===2?`<option value="${i}" ${i===S.fav?'selected':''}>${h[0]}</option>`:'').join('')}</select></label>
@@ -386,20 +431,25 @@ function render(){
   $('prebtn').textContent=gainT()?`Prestige (+${gainT()})`:'Prestige';
   set('pre',`<p>${S.thm} Theorems to spend. ${S.earned} earned in all, giving +${S.earned}% to k. Resets: ${S.resets}.</p>
   <p>${btn('prestige',gainT()?`Reset for ${gainT()} Theorems`:'Count 1e15 in one run to reset',gainT()>0)}</p>
-  <small>Resets your count, items, makers and branches. Keeps mathematicians, invitations, quests, achievements and Theorems. After your first reset you may go into debt: up to one minute of production.</small><h2>Axioms</h2>`
+  <small>Resets your count, items, makers and branches. Keeps mathematicians, invitations, quests, achievements and Theorems. After your first reset you may go into debt: up to one hour of production.</small><h2>Axioms</h2>`
   +AX.map((x,i)=>{const got=i<8&&has(i);
     return row(i===8?`${x[0]} (${S.inf})`:x[0],x[2],got?'✓ Adopted':btn('axiom',`${axCost(i)} Theorems`,S.thm>=axCost(i)&&!blocked(i),i),got?'got':'')}).join('')
   +'<small>Later layers: Rationals, Reals, Complex, Infinity.</small>');
   if(!$('achpage').hidden){
-    const got=new Set(S.ach);
-    set('ach',`<p>${got.size} of ${ACH.length} earned, +${achPct()}% to k</p><div id="tabs2">${GROUPS.map((g,n)=>`<button data-a="ag" data-i="${n}" class="${n===S.ag?'on':''}">${g}</button>`).join('')}</div>`
-    +ACH.filter(a=>a.g===S.ag).map(a=>{const y=got.has(a.id);
-      return row(`${y?'★':'☆'} ${a.name}${info(a.why)}`,`${fmt(a.goal)} ${a.unit}. +${a.pct}%`,y?'✓ Earned':`${fmt(Math.floor(Math.min(a.get(),a.goal)))} / ${fmt(a.goal)}`,y?'got':'no')}).join(''));
+    const got=new Set(S.ach),lads={};
+    ACH.filter(a=>a.g===S.ag).forEach(a=>(lads[ladder(a)]??=[]).push(a));
+    set('ach',`<p>${ACH.filter(a=>got.has(a.id)).length} of ${ACH.length} earned, +${achPct()}% to k</p><div id="tabs2">${GROUPS.map((g,n)=>`<button data-a="ag" data-i="${n}" class="${n===S.ag?'on':''}">${g}</button>`).join('')}</div>`
+    +Object.entries(lads).map(([key,list])=>{
+      const have=list.filter(a=>got.has(a.id)).length,next=list.find(a=>!got.has(a.id)),a=next||list[0];
+      const [name,why]=key[0]==='i'?[NAMES[+key.slice(1)],FACT2[+key.slice(1)]]:LF[key]||[a.name,a.why];
+      return row(`${name} ${'★'.repeat(have)}${'☆'.repeat(list.length-have)}${info(why)}`,next?`Next: ${fmt(a.goal)} ${a.unit} (+${a.pct}%). Now ${fmt(Math.floor(Math.min(a.get(),a.goal)))}`:'All earned',next?`${have}/${list.length}`:'✓',next?(have?'':'no'):'got')}).join(''));
   }
 }
 
 document.addEventListener('change',e=>{
   if(e.target.id==='mode')S.mode=e.target.value;
+  if(e.target.id==='rmode')S.rmode=e.target.value;
+  if(e.target.id==='ramt')S.ramt=e.target.value=Math.max(1,Math.floor(+e.target.value)||1);
   if(e.target.id==='amt')S.amt=e.target.value=Math.min(1000,Math.max(1,Math.floor(+e.target.value)||1));
   render();
 });
@@ -443,7 +493,7 @@ document.addEventListener('click' ,e=>{
   if(a==='page'){$('play').hidden=i!==0;$('achpage').hidden=i!==1;$('prepage').hidden=i!==2}
   if(a==='prestige'&&gainT()&&confirm(`Reset your run for ${gainT()} Theorems? Mathematicians and achievements stay.`))prestige();
   if(a==='axiom')buyAxiom(i);
-  if(a==='ff'){if(S.study)S.study.end-=i*1000;advance(i);say('Skipped ahead.')}
+  if(a==='ff'){for(const t of [S.study,S.proof,S.exp])if(t)t.end-=i*1000;advance(i);say('Skipped ahead.')}
   if(a==='clicks'){const g=clickGain()*i;S.n+=g;S.total+=g}
   if(b.id==='click'){const g=clickGain();float('+'+fmt(g),e.clientX||innerWidth/2,e.clientY||200,'gold',Math.random()*80-40);pulse=1;S.n+=g;S.total+=g}
   if(a==='tab')S.tab=i;
@@ -452,8 +502,11 @@ document.addEventListener('click' ,e=>{
   if(a==='maker')buy(i,1);
   if(a==='open'&&!isOpen(i)&&GATES[i][2]()){S.br.push(i);say(`${BRANCH[i]} is open.`)}
   if(a==='auto')S.auto=!S.auto;
-    if(a==='quest'&&!S.done.includes(i)&&QUESTS[i].ok()){S.done.push(i);QUESTS[i].give();say(`Proved: ${QUESTS[i].name}. ∎`)}
-  if(a==='recruit')recruit();
+    if(a==='prove')stageStart(i);
+  if(a==='trip'&&!S.exp&&S.h[pick()])S.exp={t:i,h:pick(),end:Date.now()+TRIPS[i][1]*60000};
+  if(a==='challenge'&&S.ch<0&&confirm('Restart your run under this rule? You gain no Theorems for the run you leave.')){restart(0);S.ch=i}
+  if(a==='quit')S.ch=-1;
+  if(a==='recruit')recruitMany();
   if(a==='team')S.team=S.team.includes(i)?S.team.filter(x=>x!==i):S.team.length<slots()?[...S.team,i]:S.team;
   if(a==='study')S.study={i:+$('pick').value,end:Date.now()+600000*(1-.5*soft(lv(44),10))};
   if(a==='export'){$('box').value=encode();$('box').select();navigator.clipboard?.writeText($('box').value);say('Save exported. Keep the text somewhere safe.')}
