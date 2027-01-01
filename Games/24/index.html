@@ -1,1 +1,312 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>24</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js"></script>
+<style>
+:root{color-scheme:light;--felt:#1d4e89;--ink:#14213d;--card:#fff;--red:#c1121f;--gold:#ffc43d}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;background:var(--felt);color:#fff;font:17px/1.4 system-ui,sans-serif;text-align:center;padding:16px}
+main{max-width:560px;margin:auto}
+h1{font:700 4rem/1 Georgia,serif;margin:8px}
+button,input{font:inherit;border-radius:8px;border:2px solid transparent;padding:10px 16px;margin:4px}
+button{background:#fff;color:var(--ink);cursor:pointer;font-weight:600}
+button:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+button:disabled{opacity:.4;cursor:default}
+.go{background:var(--gold)}
+input{background:#fff;color:var(--ink);max-width:100%}
+#cards,#ops,#scores{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin:16px 0}
+.c{width:116px;height:164px;margin:0;padding:0;position:relative;overflow:hidden;border:1px solid #9a968c;border-radius:10px;background:linear-gradient(135deg,#fff,#f6f3ea);color:#111;font-family:Georgia,serif;box-shadow:0 1px 1px #0006,0 6px 14px #0006}
+.c:disabled{opacity:1}
+.c.red{color:var(--red)}
+.c.num{font-size:2.4rem}
+.ix{position:absolute;top:6px;left:6px;width:18px;font-size:19px;line-height:1;font-weight:700}
+.ix.end{top:auto;left:auto;bottom:6px;right:6px;transform:rotate(180deg)}
+.pip{position:absolute;transform:translate(-50%,-50%);font-size:24px;line-height:1}
+.pip.flip{transform:translate(-50%,-50%) rotate(180deg)}
+.pip.ace{font-size:64px}
+.face{position:absolute;left:22px;top:14px;width:70px;height:134px;border:1.5px solid #1d3f8f;background:#fffdf4}
+.sel{border-color:var(--gold);box-shadow:0 0 0 4px var(--gold)}
+#ops button{font-size:1.6rem;width:60px}
+#scores span{border:1px solid #fff6;border-radius:8px;padding:6px 12px}
+#msg{min-height:3em}
+</style>
+</head>
+<body>
+<main>
+<h1>24</h1>
+<section id="menu">
+<p>Use all four cards with + − × ÷ to make 24.<br>A = 1, J = 11, Q = 12, K = 13.</p>
+<p><label><input type="checkbox" id="random"> Random deals, including impossible hands</label></p>
+<h2>One device</h2>
+<input id="names" aria-label="Player names" value="Ana, Ben" placeholder="Names, separated by commas">
+<button class="go" id="local">Start local game</button>
+<h2>Many devices</h2>
+<input id="me" aria-label="Your name" placeholder="Your name" maxlength="16">
+<button class="go" id="host">Host a room</button><br>
+<input id="code" aria-label="Room code" placeholder="Room code" maxlength="5" size="10">
+<button id="join">Join room</button>
+<p id="err" role="alert"></p>
+</section>
+<section id="game" hidden>
+<p id="room"></p>
+<div id="scores"></div>
+<p id="msg" aria-live="polite"></p>
+<div id="cards"></div>
+<div id="ops"></div>
+<div id="actions"></div>
+</section>
+</main>
+<script>
+const $=id=>document.getElementById(id), SECONDS=30, OPS=['+','−','×','÷'];
+let mode,peer,conns=[],hostConn,myId=0,S,deadline=0,left=0;
+let work=null,history=[],moves=[],a=null,op=null,workKey='';
 
+const calc=(x,o,y)=>o==='+'?x+y:o==='−'?x-y:o==='×'?x*y:Math.abs(y)<1e-9?NaN:x/y;
+
+function solve(list){ // list of [value, text]
+  if(list.length===1)return Math.abs(list[0][0]-24)<1e-6?list[0][1]:null;
+  for(let i=0;i<list.length;i++)for(let j=0;j<list.length;j++){
+    if(i===j)continue;
+    const rest=list.filter((_,k)=>k!==i&&k!==j);
+    for(const o of OPS){
+      const v=calc(list[i][0],o,list[j][0]);
+      if(Number.isNaN(v))continue;
+      const r=solve([...rest,[v,`(${list[i][1]} ${o} ${list[j][1]})`]]);
+      if(r)return r;
+    }
+  }
+  return null;
+}
+
+function deal(){
+  let cards,answer;
+  do{
+    const deck=[...Array(52).keys()];
+    cards=[0,1,2,3].map(()=>deck.splice(Math.random()*deck.length|0,1)[0])
+      .map(n=>({v:n%13+1,s:n/13|0}));
+    answer=solve(cards.map(c=>[c.v,String(c.v)]));
+  }while(!answer&&!S.random);
+  Object.assign(S,{cards,answer,round:S.round+1,buzzer:null,done:false,
+    msg:S.random?'Press “Got it!” if you can make 24, or “Impossible” if no one can.':'Press “Got it!” when you see a way to 24.'});
+  deadline=0;
+}
+
+// Only the host (or the local device) changes the game.
+function act(id,m){
+  const p=S.players[id];
+  if(!p)return;
+  if(m.type==='buzz'&&!S.done&&S.buzzer===null){
+    S.buzzer=id;deadline=Date.now()+SECONDS*1000;S.msg=p.name+' is solving.';
+  }else if(m.type==='impossible'&&S.random&&!S.done&&S.buzzer===null){
+    if(S.answer){p.score--;S.msg=`${p.name} called impossible, but it can be done. 1 point lost.`;}
+    else{p.score++;S.done=true;S.msg=`${p.name} is right: it’s impossible. 1 point gained.`;}
+  }else if(m.type==='answer'&&S.buzzer===id){
+    finish(verify(m.moves));
+  }else return;
+  sync();
+}
+function verify(list){
+  let n=S.cards.map(c=>c.v);
+  if(!Array.isArray(list)||list.length!==3)return false;
+  for(const [i,o,j] of list){
+    if(i===j||n[i]===undefined||n[j]===undefined||!OPS.includes(o))return false;
+    const v=calc(n[i],o,n[j]);
+    n=n.filter((_,k)=>k!==i&&k!==j).concat(v);
+  }
+  return Math.abs(n[0]-24)<1e-6;
+}
+function finish(ok){
+  const id=S.buzzer,p=S.players[id];
+  S.buzzer=null;deadline=0;
+  p.score+=ok?1:-1;
+  if(ok){S.done=true;S.msg=`${p.name} made 24 and gains a point.`;return;}
+  S.msg=`${p.name} missed and loses a point.`;
+}
+function reveal(){S.done=true;S.buzzer=null;deadline=0;S.msg+=S.answer?` One answer: ${S.answer}`:' This hand was impossible.';}
+
+function sync(){
+  const state={...S,answer:null};
+  conns.forEach(c=>c.open&&c.send({state,you:c.pid,ms:deadline?deadline-Date.now():0}));
+  left=deadline;render();
+}
+const send=(id,m)=>mode==='join'?hostConn.send(m):act(id,m);
+
+function button(text,fn,cls,off){
+  const b=document.createElement('button');
+  b.textContent=text;b.onclick=fn;b.className=cls||'';b.disabled=!!off;return b;
+}
+function render(){
+  $('menu').hidden=true;$('game').hidden=false;
+  const key=S.round+':'+S.buzzer;
+  if(key!==workKey){workKey=key;resetWork();}
+  $('scores').replaceChildren(...S.players.map((p,i)=>{
+    const s=document.createElement('span');
+    s.textContent=`${p.name}: ${p.score}${p.off?' (offline)':''}`;return s;
+  }));
+  const solving=S.buzzer!==null&&(mode==='local'||S.buzzer===myId);
+  $('cards').replaceChildren(...work.map((w,i)=>{
+    const card=w.s!==undefined;
+    const b=button(card?'':fmt(w.v),()=>pick(i),'c'+(card?'':' num')+(w.s===1||w.s===2?' red':'')+(a===i?' sel':''),!solving);
+    if(card)drawCard(b,w);
+    return b;
+  }));
+  $('ops').replaceChildren(...(solving?OPS.map(o=>button(o,()=>{op=o;render();},op===o?'sel':'',a===null)):[]));
+  const acts=[];
+  if(solving)acts.push(button('Undo',undo,'',!history.length));
+  else if(!S.done&&S.buzzer===null){
+    const ids=mode==='local'?S.players.map((_,i)=>i):[myId];
+    ids.forEach(i=>acts.push(button(mode==='local'?`${S.players[i].name}: Got it! (${i+1})`:'Got it!',()=>send(i,{type:'buzz'}),'go')));
+    if(S.random)ids.forEach(i=>acts.push(button(mode==='local'?`${S.players[i].name}: Impossible`:'Impossible',()=>send(i,{type:'impossible'}))));
+  }
+  if(mode!=='join'){
+    if(S.done)acts.push(button('Next hand',()=>{deal();sync();},'go'));
+    else acts.push(button('Skip hand',()=>{S.msg='Hand skipped.';reveal();sync();}));
+  }
+  $('actions').replaceChildren(...acts);
+  showMsg();
+}
+const PIPS={1:'50,50',2:'50,18 50,82',3:'50,18 50,50 50,82',4:'34,18 66,18 34,82 66,82',
+5:'34,18 66,18 50,50 34,82 66,82',6:'34,18 66,18 34,50 66,50 34,82 66,82',
+7:'34,18 66,18 50,34 34,50 66,50 34,82 66,82',8:'34,18 66,18 50,34 34,50 66,50 50,66 34,82 66,82',
+9:'34,16 66,16 34,39 66,39 50,50 34,61 66,61 34,84 66,84',
+10:'34,16 66,16 50,28 34,39 66,39 34,61 66,61 50,72 34,84 66,84'};
+// One half of a court card; it is repeated upside down to make the two-headed design.
+const shape=(d,fill,w=.7)=>`<path d="${d}" fill="${fill}" stroke="#1b1b1b" stroke-width="${w}" stroke-linejoin="round"/>`;
+function court(v,suit){
+  const R='#c8202f',B='#1f4596',G='#f2c230',SKIN='#f7d7b5',HAIR={11:'#c98a24',12:'#e0a526',13:'#d9d6cc'}[v];
+  const robe=v===12?B:R, trim=v===12?R:B;
+  let h=shape('M2 52 L7 39 Q17 31 23 31 L37 31 Q45 31 53 39 L58 52Z',robe)
+    +shape('M7 39 L16 35 L21 52 L11 52Z',G)+shape('M53 39 L44 35 L39 52 L49 52Z',G)
+    +shape('M23 31 L37 31 L41 52 L19 52Z',trim)
+    +shape('M30 35 L35 43 L30 51 L25 43Z',G)+shape('M30 39 L32.5 43 L30 47 L27.5 43Z',R,.4)
+    +shape('M3 48 L8 43 L11 48 L8 52Z M57 48 L52 43 L49 48 L52 52Z','#fff',.5);
+  // hair, face and collar
+  h+=shape(v===12?'M19 14 Q14 27 18 37 L27 33 L33 33 L42 37 Q46 27 41 14 Q30 6 19 14Z'
+      :'M20 14 Q15 25 19 30 Q23 32 25 28 L35 28 Q37 32 41 30 Q45 25 40 14 Q30 7 20 14Z',HAIR)
+    +shape('M23 15 Q30 11 37 15 L36 24 Q34 30 30 30 Q26 30 24 24Z',SKIN)
+    +shape('M25 18 q2 -1.5 4 0 M31 18 q2 -1.5 4 0 M30 19 l-1 5 l2 0 M27.5 27 q2.5 1.2 5 0','none',.6)
+    +'<circle cx="27" cy="19.6" r=".9"/><circle cx="33" cy="19.6" r=".9"/>'
+    +shape('M22 31 L26 29 L30 34 L34 29 L38 31 L34 37 L30 35 L26 37Z','#fff');
+  if(v===13)h+=shape('M30 24.5 Q26 23 23 27 Q26 26 27 27 Q24 33 30 38 Q36 33 33 27 Q34 26 37 27 Q34 23 30 24.5Z',HAIR)
+    +shape('M27.5 27.5 q2.5 1 5 0 M28 31 l1 4 M32 31 l-1 4','none',.5)
+    +shape('M20 14 L18 3 L24 8 L27 2 L30 7 L33 2 L36 8 L42 3 L40 14 Q30 10 20 14Z',G)
+    +shape('M21 13 Q30 9 39 13','none',1.8)
+    +shape('M49 5 L51 2 L53 5 L53 34 L49 34Z','#d7dde6')+shape('M45 34 h12 v3 h-12Z M49.500 37 h3 v8 h-3Z',G)
+    +shape('M47 39 q4 -3 7 0 v5 q-3 3 -7 0Z',SKIN);
+  if(v===12)h+=shape('M20 13 L20 7 L25 10 L30 4 L35 10 L40 7 L40 13 Q30 9 20 13Z',G)
+    +'<g fill="#c8202f"><circle cx="20" cy="6" r="1.8"/><circle cx="30" cy="3.500" r="2"/><circle cx="40" cy="6" r="1.8"/></g>'
+    +shape('M50 24 Q48 35 49 47','none',1.4)+shape('M49 36 q-7 -2 -6 -7 q6 0 6 7Z','#2f8a4a')
+    +shape('M50 25 q-9 -1 -5 -7 q0 -7 5 -4 q6 -4 6 3 q4 6 -6 8Z',R)+'<circle cx="50.500" cy="19" r="2.2" fill="#f2c230"/>'
+    +shape('M46 41 q4 -3 7 0 v5 q-3 3 -7 0Z',SKIN);
+  if(v===11)h+=shape('M18 14 Q18 4 31 5 Q42 5 42 14 Q30 10 18 14Z',B)+shape('M18 14 Q30 9 42 14 L41 16 Q30 12 19 16Z',G)
+    +shape('M38 8 Q45 0 55 3 Q49 5 49 9 Q45 8 39 11Z',R)
+    +shape('M8 4 h2.500 v46 h-2.500Z','#9a6a2f')+shape('M9 2 L12 10 Q20 8 18 18 Q14 14 10 17 L6 14 L6 9Z','#d7dde6')
+    +shape('M5.500 37 q4 -3 7 0 v5 q-3 3 -7 0Z',SKIN);
+  h+=`<text x="${v===11?51:9}" y="${v===11?25:13}" font-size="13" text-anchor="middle" fill="currentColor">${suit}</text>`;
+  return `<svg class="face" viewBox="0 0 60 104" preserveAspectRatio="none" aria-hidden="true">${h}<g transform="rotate(180 30 52)">${h}</g>${shape('M0 56 L60 48','none',1)}</svg>`;
+}
+function drawCard(b,{v,s}){
+  const suit='♠♥♦♣'[s]+'\uFE0E',rank={1:'A',11:'J',12:'Q',13:'K'}[v]||v;
+  let h=`<span class="ix">${rank}<br>${suit}</span><span class="ix end">${rank}<br>${suit}</span>`;
+  if(v>10)h+=court(v,suit);
+  else h+=PIPS[v].split(' ').map(q=>{const [x,y]=q.split(',');
+    return `<span class="pip${y>50?' flip':''}${v===1?' ace':''}" style="left:${x}%;top:${y}%">${suit}</span>`;}).join('');
+  b.innerHTML=h;
+  b.setAttribute('aria-label',`${rank} of ${['spades','hearts','diamonds','clubs'][s]}`);
+}
+function showMsg(){
+  const t=left&&S.buzzer!==null?` ${Math.max(0,Math.ceil((left-Date.now())/1000))}s`:'';
+  $('msg').textContent=S.msg+t;
+}
+const fmt=v=>{
+  for(let d=1;d<=200;d++){const n=Math.round(v*d);if(Math.abs(v*d-n)<1e-7)return d===1?String(n):n+'/'+d;}
+  return v.toFixed(2);
+};
+function resetWork(){work=S.cards.map(c=>({...c}));history=[];moves=[];a=op=null;}
+function pick(i){
+  if(a===null||!op){a=a===i?null:i;return render();}
+  if(a===i){a=op=null;return render();}
+  const v=calc(work[a].v,op,work[i].v);
+  if(Number.isNaN(v)){S.msg='You can’t divide by zero.';return render();}
+  history.push(work);moves.push([a,op,i]);
+  work=work.filter((_,k)=>k!==a&&k!==i).concat({v});
+  a=op=null;
+  if(work.length===1){render();return send(S.buzzer,{type:'answer',moves});}
+  render();
+}
+function undo(){work=history.pop();moves.pop();a=op=null;render();}
+
+setInterval(()=>{
+  if(!S)return;
+  if(mode!=='join'&&deadline&&Date.now()>deadline){finish(false);sync();}
+  else showMsg();
+},250);
+document.addEventListener('keydown',e=>{
+  if(mode==='local'&&S&&e.target.tagName!=='INPUT'&&+e.key>0)act(+e.key-1,{type:'buzz'});
+});
+
+const newPlayer=name=>({name,score:0});
+function begin(players){S={players,round:0,random:$('random').checked};deal();}
+$('local').onclick=()=>{
+  const names=$('names').value.split(',').map(s=>s.trim()).filter(Boolean).slice(0,9);
+  if(!names.length)return $('err').textContent='Enter at least one name.';
+  mode='local';begin(names.map(newPlayer));sync();
+};
+const myName=()=>$('me').value.trim().slice(0,16);
+function fail(text){$('err').textContent=text;$('host').disabled=$('join').disabled=false;}
+function ready(){
+  if(!window.Peer)return fail('Online play didn’t load. Check your connection and reload.');
+  if(!myName())return fail('Enter your name first.');
+  $('host').disabled=$('join').disabled=true;$('err').textContent='Connecting…';return true;
+}
+$('host').onclick=()=>{
+  if(!ready())return;
+  const code=Math.random().toString(36).slice(2,7).toUpperCase().padEnd(5,'X');
+  peer=new Peer('game24-'+code);
+  peer.on('error',()=>S||fail('Couldn’t create a room. Try again.'));
+  peer.on('open',()=>{
+    mode='host';begin([newPlayer(myName())]);
+    $('room').textContent='Room code: '+code;sync();
+  });
+  peer.on('connection',c=>{
+    c.on('data',m=>{
+      if(m.type==='hello'&&c.pid===undefined){
+        let name=String(m.name).slice(0,16);
+        let i=S.players.findIndex(p=>p.name===name&&p.off);
+        if(i<0){
+          if(S.players.some(p=>p.name===name))name+=' '+(S.players.length+1);
+          i=S.players.push(newPlayer(name))-1;
+        }
+        S.players[i].off=false;c.pid=i;conns.push(c);sync();
+      }else if(c.pid!==undefined)act(c.pid,m);
+    });
+    c.on('close',()=>{
+      if(c.pid===undefined)return;
+      S.players[c.pid].off=true;conns=conns.filter(x=>x!==c);
+      if(S.buzzer===c.pid){S.buzzer=null;deadline=0;S.msg='The solver disconnected.';}
+      sync();
+    });
+  });
+};
+$('join').onclick=()=>{
+  const code=$('code').value.trim().toUpperCase();
+  if(!code)return fail('Enter the room code.');
+  if(!ready())return;
+  peer=new Peer();
+  peer.on('error',()=>fail('Couldn’t reach that room. Check the code.'));
+  peer.on('open',()=>{
+    hostConn=peer.connect('game24-'+code,{reliable:true});
+    hostConn.on('open',()=>hostConn.send({type:'hello',name:myName()}));
+    hostConn.on('data',d=>{
+      mode='join';S=d.state;myId=d.you;left=d.ms?Date.now()+d.ms:0;
+      $('room').textContent='Room code: '+code;render();
+    });
+    hostConn.on('close',()=>{if(S){S.msg='The host left. Reload to start again.';S.done=true;S.buzzer=null;render();}});
+  });
+};
+</script>
+</body>
+</html>
