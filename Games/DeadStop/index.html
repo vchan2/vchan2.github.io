@@ -1,1 +1,258 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dead Stop</title>
+<style>
+:root{--bg:#dfe7ec;--ink:#14263d;--face:#fff;--go:#0b7a53;--stop:#c3263f;--mute:#52657a;color-scheme:light dark}
+@media(prefers-color-scheme:dark){:root{--bg:#101c2e;--ink:#e8f0f6;--face:#1a2a42;--mute:#9fb2c6}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 "Trebuchet MS",system-ui,sans-serif}
+main{max-width:30rem;margin:auto;padding:1rem}
+h1{font-size:2rem;margin:.2rem 0 1rem}
+label{display:block;margin:.7rem 0}
+input,select,button{font:inherit;color:inherit;background:var(--face);border:2px solid var(--ink);border-radius:.4rem;padding:.5rem;width:100%}
+input[type=checkbox]{width:auto;margin-right:.5rem}
+button{cursor:pointer;margin:.3rem 0;font-weight:bold}
+:focus-visible{outline:3px solid #e0a100;outline-offset:2px}
+.num{font-variant-numeric:tabular-nums;font-weight:bold;text-align:center;line-height:1.1}
+#target{font-size:3rem}
+#clock{font-size:4.5rem;background:var(--face);border-radius:1rem;padding:1.2rem 0;margin:.5rem 0}
+#go{display:block;width:12rem;height:12rem;border-radius:50%;margin:1rem auto;font-size:2rem;color:#fff;background:var(--go);border:.6rem solid var(--face);touch-action:manipulation}
+#go.run{background:var(--stop)}
+#go:disabled{opacity:.35}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+td,th{padding:.35rem;border-bottom:1px solid var(--mute);text-align:right}
+td:first-child,th:first-child{text-align:left}
+[hidden]{display:none!important}
+p{color:var(--mute)}
+</style>
+</head>
+<body>
+<main>
+<h1>Dead Stop</h1>
 
+<section id="setup">
+  <label>Where is everyone?
+    <select id="kind"><option value="local">On this device, taking turns</option><option value="host">On separate devices: create a room</option><option value="join">On separate devices: join a room</option></select>
+  </label>
+  <label id="namesL">Player names, separated by commas<input id="names" value="Player 1, Player 2"></label>
+  <label id="nameL" hidden>Your name<input id="name" maxlength="16"></label>
+  <label id="codeL" hidden>Room code<input id="code" maxlength="4" autocapitalize="characters"></label>
+  <div id="rules">
+    <label>Rounds<select id="rounds"><option>1</option><option selected>3</option><option>5</option><option>10</option></select></label>
+    <label><input type="checkbox" id="hide">Hide the clock while it runs</label>
+  </div>
+  <button id="begin">Start game</button>
+  <p id="err" role="alert"></p>
+</section>
+
+<section id="lobby" hidden>
+  <p>Room code</p><div class="num" id="room" style="font-size:3rem"></div>
+  <p id="who"></p>
+  <button id="deal">Start game</button>
+</section>
+
+<section id="game" hidden>
+  <p id="info"></p>
+  <div class="num" id="target"></div>
+  <div class="num" id="clock">0.000</div>
+  <p id="msg" aria-live="polite"></p>
+  <button id="go">Start</button>
+  <button id="next" hidden></button>
+  <table><thead><tr><th>Player</th><th>Time</th><th>Off by</th><th>Total off</th></tr></thead><tbody id="board"></tbody></table>
+  <button id="quit">Leave game</button>
+</section>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const fmt=ms=>(ms/1000).toFixed(3);
+let S,kind,me,peer,hostConn,conns={},started=null,frame,lockUntil=0,doneRound=0;
+
+function show(id){['setup','lobby','game'].forEach(s=>$(s).hidden=s!==id)}
+$('kind').onchange=()=>{
+  const k=$('kind').value;
+  $('namesL').hidden=k!=='local';
+  $('nameL').hidden=k==='local';
+  $('codeL').hidden=k!=='join';
+  $('rules').hidden=k==='join';
+  $('begin').textContent=k==='join'?'Join room':k==='host'?'Create room':'Start game';
+};
+
+const player=(id,name)=>({id,name,total:0,ms:null});
+const newTarget=()=>1000+Math.floor(Math.random()*9001);
+const newState=players=>({players,rounds:+$('rounds').value,hidden:$('hide').checked,round:1,seq:1,target:newTarget(),phase:'lobby'});
+
+$('begin').onclick=()=>{
+  $('err').textContent='';
+  kind=$('kind').value;
+  if(kind==='local'){
+    const names=$('names').value.split(',').map(n=>n.trim()).filter(Boolean);
+    if(!names.length){$('err').textContent='Enter at least one name.';return}
+    S=newState(names.map((n,i)=>player(i,n)));
+    S.phase='play';render();return;
+  }
+  if(!window.Peer){$('err').textContent='The multiplayer library did not load. Check your connection and reload.';return}
+  const name=$('name').value.trim().slice(0,16)||(kind==='host'?'Host':'Guest');
+  $('begin').disabled=true;
+  kind==='host'?host(name):join(name);
+};
+
+function fail(text){leave();$('err').textContent=text}
+
+function host(name){
+  const code=Array.from({length:4},()=>'ABCDEFGHJKLMNPQRSTUVWXYZ'[Math.random()*24|0]).join('');
+  peer=new Peer('deadstop-'+code);
+  peer.on('error',()=>fail('Could not create the room. Try again.'));
+  peer.on('open',()=>{me='host';S=newState([player(me,name)]);$('room').textContent=code;render()});
+  peer.on('connection',c=>{
+    c.on('data',d=>{
+      if(!S||!d)return;
+      if(d.t==='join'){
+        if(S.phase!=='lobby'){c.send({t:'full'});return}
+        conns[c.peer]=c;
+        S.players.push(player(c.peer,String(d.name).slice(0,16)));
+        sync();
+      }else if(d.t==='time'&&conns[c.peer]&&d.round===S.round){
+        record(c.peer,d.ms);
+      }
+    });
+    c.on('close',()=>{
+      if(!S||!conns[c.peer])return;
+      delete conns[c.peer];
+      S.players=S.players.filter(p=>p.id!==c.peer);
+      checkRound();sync();
+    });
+  });
+}
+
+function join(name){
+  peer=new Peer();
+  peer.on('error',()=>fail('Could not reach that room. Check the code and try again.'));
+  peer.on('open',()=>{
+    me=peer.id;
+    hostConn=peer.connect('deadstop-'+$('code').value.trim().toUpperCase(),{reliable:true});
+    hostConn.on('open',()=>{hostConn.send({t:'join',name});$('err').textContent='Joined. Waiting for the host.'});
+    hostConn.on('data',d=>{
+      if(d.t==='full')return fail('That game has already started.');
+      if(d.t!=='state')return;
+       
+      S=d.s;$('room').textContent=$('code').value.toUpperCase();render();
+    });
+    hostConn.on('close',()=>fail('The host left the game.'));
+  });
+}
+
+function sync(){Object.values(conns).forEach(c=>c.send({t:'state',s:S}));render()}
+
+function record(id,ms){
+  const p=S.players.find(p=>p.id===id);
+  if(!p||p.ms!==null||S.phase!=='play'||!Number.isFinite(ms))return;
+  p.ms=Math.round(ms);p.total+=Math.abs(p.ms-S.target);
+  checkRound();
+  kind==='local'?render():sync();
+}
+function checkRound(){
+  if(S.phase==='play'&&S.players.every(p=>p.ms!==null))S.phase=S.round>=S.rounds?'over':'done';
+}
+
+function render(){
+  if(S.phase==='lobby'){
+    show('lobby');
+    $('who').textContent='Players: '+S.players.map(p=>p.name).join(', ');
+    $('deal').hidden=kind!=='host';
+    return;
+  }
+  show('game');
+  const turn=kind==='local'?S.players.find(p=>p.ms===null):S.players.find(p=>p.id===me);
+  const waiting=!turn||turn.ms!==null||(kind!=='local'&&doneRound===S.seq);
+  $('info').textContent=`Round ${S.round} of ${S.rounds}, clock ${S.hidden?'hidden':'visible'}`+(kind==='local'?'':`, room ${$('room').textContent}`);
+  $('target').textContent='Stop at '+fmt(S.target);
+  $('go').disabled=S.phase!=='play'||waiting;
+  if(started===null){
+    const mine=kind!=='local'&&turn&&turn.ms!==null;
+    if(mine)$('clock').textContent=fmt(turn.ms);
+    else if(S.phase==='play'&&kind!=='local'&&doneRound!==S.seq)$('clock').textContent='0.000';
+  }
+  let msg='';
+  if(S.phase==='play')msg=kind==='local'?`${turn.name}, your turn. Tap the button or press Space.`:waiting?'Waiting for the others.':'Tap the button or press Space.';
+  else{
+    const key=p=>S.phase==='over'?p.total:Math.abs(p.ms-S.target);
+    const best=Math.min(...S.players.map(key));
+    const names=S.players.filter(p=>key(p)===best).map(p=>p.name).join(' and ');
+    msg=S.phase==='over'?`${names} ${names.includes(' and ')?'tie':'wins'} the game, ${fmt(best)} s off in total.`:`Closest this round: ${names}, ${fmt(best)} s off.`;
+  }
+  $('msg').textContent=msg;
+  const boss=kind!=='join';
+  $('next').hidden=!boss||(S.phase==='play'&&kind==='local');
+  $('next').textContent=S.phase==='done'?'Next round':S.phase==='over'?'Play again':'Skip players who haven’t stopped';
+  $('board').replaceChildren(...[...S.players].sort((a,b)=>a.total-b.total).map(p=>{
+    const tr=document.createElement('tr');
+    const off=p.ms===null?'':(p.ms<S.target?'−':'+')+fmt(Math.abs(p.ms-S.target));
+    [p.name,p.ms===null?'':fmt(p.ms),off,fmt(p.total)].forEach(v=>tr.insertCell().textContent=v);
+    return tr;
+  }));
+}
+
+$('deal').onclick=()=>{S.phase='play';sync()};
+$('next').onclick=()=>{
+  if(S.phase==='play'){
+    stopClock();
+    S.players=S.players.filter(p=>p.ms!==null);
+    if(!S.players.length){S.players=[player('host',$('name').value.trim()||'Host')];S.phase='lobby'}
+    checkRound();
+  }else{
+    if(S.phase==='over'){S.round=1;S.players.forEach(p=>p.total=0)}else S.round++;
+    S.players.forEach(p=>p.ms=null);
+    S.seq++;S.target=newTarget();S.phase='play';$('clock').textContent='0.000';
+  }
+  kind==='local'?render():sync();
+};
+
+function stopClock(){cancelAnimationFrame(frame);started=null;$('go').textContent='Start';$('go').classList.remove('run')}
+
+function press(at){
+  if($('go').disabled||$('game').hidden||at<lockUntil)return;
+  if(started===null){
+    started=at;
+    $('go').textContent='Stop';$('go').classList.add('run');
+    const tick=()=>{
+      $('clock').textContent=S.hidden?'?.???':fmt(performance.now()-started);
+      frame=requestAnimationFrame(tick);
+    };
+    tick();
+  }else{
+    const ms=Math.round(at-started);
+    stopClock();
+    $('clock').textContent=fmt(ms);
+    lockUntil=at+700;
+    if(kind==='local')record(S.players.find(p=>p.ms===null).id,ms);
+    else{
+      doneRound=S.seq;
+      if(kind==='host')record(me,ms);
+      else{hostConn.send({t:'time',round:S.round,ms});render()}
+    }
+  }
+}
+$('go').addEventListener('pointerdown',e=>{if(e.button===0)press(e.timeStamp)});
+addEventListener('keydown',e=>{
+  if($('game').hidden||(e.code!=='Space'&&e.code!=='Enter'))return;
+  if(e.target.tagName==='BUTTON'&&e.target!==$('go'))return;
+  e.preventDefault();
+  if(!e.repeat)press(e.timeStamp);
+});
+
+function leave(){
+  stopClock();
+  const p=peer;peer=hostConn=S=null;conns={};doneRound=0;
+  if(p)p.destroy();
+  $('begin').disabled=false;$('clock').textContent='0.000';
+  show('setup');
+}
+$('quit').onclick=leave;
+</script>
+</body>
+</html>
