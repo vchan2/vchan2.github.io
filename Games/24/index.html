@@ -34,7 +34,10 @@ input{background:#fff;color:var(--ink);max-width:100%}
 #msg{min-height:3em}
 @media (orientation:portrait){#cards{display:grid;grid-template-columns:repeat(2,116px);justify-content:center}}
 @media (orientation:landscape){#cards{flex-wrap:nowrap}}
+#qr:not(:empty){display:inline-block;background:#fff;padding:12px;border-radius:8px}
+#qr img,#qr canvas{max-width:100%}
 </style>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 </head>
 <body>
 <main>
@@ -54,6 +57,7 @@ input{background:#fff;color:var(--ink);max-width:100%}
 </section>
 <section id="game" hidden>
 <p id="room"></p>
+<div id="qr"></div>
 <div id="scores"></div>
 <p id="msg" aria-live="polite"></p>
 <div id="cards"></div>
@@ -283,7 +287,10 @@ $('host').onclick=()=>{
   peer.on('error',()=>S||fail('Couldn’t create a room. Try again.'));
   peer.on('open',()=>{
     mode='host';begin([newPlayer(myName())]);
-    $('room').textContent='Room code: '+code;sync();
+    $('room').textContent='Room code: '+code;
+    if(window.QRCode&&location.protocol.startsWith('http'))
+      new QRCode($('qr'),{text:location.origin+location.pathname+'?room='+code,width:160,height:160});
+    sync();
   });
   peer.on('connection',c=>{
     c.on('data',m=>{
@@ -321,6 +328,13 @@ $('join').onclick=()=>{
     hostConn.on('close',()=>{if(S){S.msg='The host left. Reload to start again.';S.done=true;S.buzzer=null;render();}});
   });
 };
+// A scanned QR code opens the page with the room already filled in.
+const invited=new URLSearchParams(location.search).get('room');
+if(invited){
+  $('code').value=invited.slice(0,5).toUpperCase();
+  $('err').textContent='Enter your name, then press “Join room”.';
+  $('me').focus();$('me').scrollIntoView();
+}
 </script>
 </body>
 </html>
