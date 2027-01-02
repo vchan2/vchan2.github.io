@@ -32,6 +32,8 @@ input{background:#fff;color:var(--ink);max-width:100%}
 #ops button{font-size:1.6rem;width:60px}
 #scores span{border:1px solid #fff6;border-radius:8px;padding:6px 12px}
 #msg{min-height:3em}
+@media (orientation:portrait){#cards{display:grid;grid-template-columns:repeat(2,116px);justify-content:center}}
+@media (orientation:landscape){#cards{flex-wrap:nowrap}}
 </style>
 </head>
 <body>
@@ -155,7 +157,8 @@ function render(){
   }));
   $('ops').replaceChildren(...(solving?OPS.map(o=>button(o,()=>{op=o;render();},op===o?'sel':'',a===null)):[]));
   const acts=[];
-  if(solving)acts.push(button('Undo',undo,'',!history.length));
+  if(solving)acts.push(button('Add all',()=>all('+'),'',work.length<2),button('Multiply all',()=>all('×'),'',work.length<2),
+    button('Undo',undo,'',!history.length),button('Reset',()=>{resetWork();render();},'',!history.length));
   else if(!S.done&&S.buzzer===null){
     const ids=mode==='local'?S.players.map((_,i)=>i):[myId];
     ids.forEach(i=>acts.push(button(mode==='local'?`${S.players[i].name}: Got it! (${i+1})`:'Got it!',()=>send(i,{type:'buzz'}),'go')));
@@ -234,8 +237,19 @@ function pick(i){
   history.push(work);moves.push([a,op,i]);
   work=work.filter((_,k)=>k!==a&&k!==i).concat({v});
   a=op=null;
-  if(work.length===1){render();return send(S.buzzer,{type:'answer',moves});}
-  render();
+  render();submit24();
+}
+// Combines every remaining card with one operation.
+function all(o){
+  while(work.length>1){
+    history.push(work);moves.push([0,o,1]);
+    work=work.slice(2).concat({v:calc(work[0].v,o,work[1].v)});
+  }
+  a=op=null;render();submit24();
+}
+// Only a finished 24 is sent; anything else can still be undone or reset.
+function submit24(){
+  if(work.length===1&&Math.abs(work[0].v-24)<1e-6)send(S.buzzer,{type:'answer',moves});
 }
 function undo(){work=history.pop();moves.pop();a=op=null;render();}
 
