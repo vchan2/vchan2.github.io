@@ -505,7 +505,7 @@ function render(){
   <p>${btn('prestige',gainT()?`Reset for ${gainT()} Theorems`:'Count 1e15 in one run to reset',gainT()>0)}</p>
   <small>Resets your count, items, makers and branches. Keeps mathematicians, invitations, quests, achievements and Theorems. After your first reset you may go into debt: up to one hour of production.</small><h2>Axioms</h2>`
   +AX.map((x,i)=>{const got=i<8&&has(i);
-    return row(i===8?`${x[0]} (${S.inf})`:x[0],x[2],got?'✓ Adopted':btn('axiom',`${axCost(i)} Theorems`,S.thm>=axCost(i)&&!blocked(i),i),got?'got':'')}).join('')
+    return row(i===8?`${x[0]} (${S.inf})`:x[0],x[2],got?'✓ Adopted':btn('axiom',blocked(i)?`Blocked by ${AX[13-i][0]}`:`${axCost(i)} Theorems`,S.thm>=axCost(i)&&!blocked(i),i),got?'got':'')}).join('')
   +'<small>Later layers: Rationals, Reals, Complex, Infinity.</small>');
   if(!$('achpage').hidden){
     const got=new Set(S.ach),lads={};
