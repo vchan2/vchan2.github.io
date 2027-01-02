@@ -76,7 +76,7 @@ body,button,#click *{touch-action:manipulation}
 button{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
 #click{width:min(440px,92vw);height:auto;aspect-ratio:1;max-width:100%}
 #click,#click *{touch-action:none}
-#click span{font-size:1.5rem}
+#click span{font-size:1.5rem;white-space:nowrap}
 .row>div:first-child{min-width:0;overflow-wrap:anywhere}
 #factbar{height:5px;margin-top:8px;border-radius:3px;background:var(--bg);transform-origin:left;animation:shrink 12s linear forwards}
 @keyframes shrink{to{transform:scaleX(0)}}
@@ -96,7 +96,7 @@ summary{cursor:pointer}
 <h1>Q.E.D. Clicker</h1>
 <div id="n"></div>
 <div id="eq"><div id="ps"></div>(<button id="vb" class="v">b</button> × <button id="vm" class="v">m</button>)<sup><button id="ve" class="v">e</button></sup> × <button id="vk" class="v">k</button></div>
-<p><button id="click" aria-label="Count"><canvas id="art" width="440" height="440"></canvas><span>Count</span></button></p>
+<p><button id="click" aria-label="Count"><canvas id="art" width="440" height="440"></canvas><span id="cv">Count</span></button></p>
 <div id="msg" role="status"></div>
 </header>
 <nav><button data-a="page" data-i="0">Play</button> <button data-a="page" data-i="1">Achievements</button> <button data-a="page" data-i="2" id="prebtn">Prestige</button></nav>
@@ -296,7 +296,7 @@ const mult=()=>(1+.25*power_(1))*boost('g')*(1+.1*lv(14));
 const power=()=>1+.02*Math.log2(1+power_(2))+.005*lv(29)+(has(7)?.03:0);
 const bonus=()=>S.done.reduce((t,i)=>t*QUESTS[i].mult,1)*(1+achPct()/100)*(1+.02*power_(4))*(1+.02*power_(7))*(1+.01*power_(3)*S.team.length*(S.team.length-1)/2)*(1+.1*lv(24))*(1+.25*lv(49))*(1+.5*lv(79))*axK()*(1+.2*cur(1));
 const rate=()=>(base()*mult())**power()*bonus()*(has(5)&&S.n<0?3:1);
-const clickGain=()=>S.ch===0?0:(1+cur(3))*(1+won(0))*Math.max(1,rate()*(.05+.01*lv(4)))*(has(4)?5:1);
+const clickGain=()=>S.ch===0?0:(1+cur(3))*(1+won(0))*Math.max(1+S.earned,rate()*(.05+.05*Math.log10(1+S.earned)+.01*lv(4)))*(has(4)?5:1);
 const legend=()=>.02+.03*soft(rank(power_(5)+1),10);
 const makeRate=i=>(S.ch===2?0:1+.25*cur(4))*(1+.5*won(2))*S.mk[i]*2**rank(S.mk[i])*.001*(1+.05*power_(6))*(1+.2*lv(59))*(1+.1*lv(64));
 // what: 0 = the item, 1 = its maker
@@ -457,7 +457,7 @@ function render(){
     k:['Constant',bonus(),'From quests, achievements, Combinatorics, Number theory and Logic.']};
   for(const v in vals){const el=$('v'+v),[name,x,why]=vals[v];el.dataset.tip=`${name} (${v}) = ${v==='e'?x.toFixed(3):fmt(x)}. ${why}`}
   $('ps').textContent=`${fmt(rate())} per second`;
-  $('mode').value=S.mode;$('rmode').value=S.rmode;
+  $('mode').value=S.mode;$('cv').textContent=`Count +${fmt(clickGain())}`;$('rmode').value=S.rmode;
   const tabs=BRANCH.map((name,b)=>`<button data-a="tab" data-i="${b}" data-tip="${BTIP[b]}" class="${b===S.tab?'on':''} ${!isOpen(b)&&GATES[b][2]()?'ready':''}">${isOpen(b)?ICON[b]:'🔒'} ${name}</button>`).join('');
   const b=S.tab;
   let body='';
