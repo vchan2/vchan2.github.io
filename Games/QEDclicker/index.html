@@ -74,6 +74,14 @@ body{background-image:linear-gradient(#ffffff0a 1px,transparent 1px),linear-grad
 .medal.r1{background:#dfe6ea}.medal.r2{background:var(--gold);box-shadow:0 0 10px var(--gold)}
 body,button,#click *{touch-action:manipulation}
 button{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+#click{width:min(440px,92vw);height:auto;aspect-ratio:1;max-width:100%}
+#click,#click *{touch-action:none}
+#click span{font-size:1.5rem}
+.row>div:first-child{min-width:0;overflow-wrap:anywhere}
+#factbar{height:5px;margin-top:8px;border-radius:3px;background:var(--bg);transform-origin:left;animation:shrink 12s linear forwards}
+@keyframes shrink{to{transform:scaleX(0)}}
+.term{text-decoration:underline dotted;text-underline-offset:3px;cursor:help}
+summary{cursor:pointer}
 </style>
 </head>
 <body>
@@ -82,7 +90,7 @@ button{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-web
 <button data-a="ff" data-i="3600">1 hour</button> <button data-a="ff" data-i="86400">1 day</button> <button data-a="ff" data-i="604800">1 week</button><br>Add clicks<br>
 <button data-a="clicks" data-i="100">100</button> <button data-a="clicks" data-i="10000">10,000</button> <button data-a="clicks" data-i="1000000">1,000,000</button></div>
 <div id="tip" role="tooltip" hidden></div>
-<div id="fact" hidden><strong>Did you know?</strong><div id="facttext"></div><button id="factx">Close</button></div>
+<div id="fact" hidden><strong>Did you know?</strong><div id="facttext"></div><div id="factbar"></div><button id="factx">Close</button></div>
 <main>
 <header>
 <h1>Q.E.D. Clicker</h1>
@@ -101,6 +109,7 @@ button{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-web
 <div id="tabs"></div><div id="shop"></div></section>
 <section><h2>Quests</h2><div id="whoKey"></div><div id="quests"></div><div id="study"></div><small id="timer"></small></section>
 <section><h2>Mathematicians</h2><label>Invite <select id="rmode"><option value="one">1</option><option value="max">max</option><option value="custom">custom</option></select></label> <input id="ramt" type="number" min="1" value="10" aria-label="Number of invitations"><div id="recruit"></div><div id="heroes"></div></section>
+<section><details><summary>Glossary: what everything does</summary><div id="glossary"></div></details></section>
 <section><h2>Save</h2>
 <small>Autosaves in this browser. Copy the text to keep an offline backup.</small>
 <textarea id="box" aria-label="Save string"></textarea>
@@ -156,6 +165,23 @@ Q('Sum from 1 to 100',1e4,1.1,[['Pair the ends',2,5,-1],['Generalise to n',5,20,
 Q('√2 is irrational',1e5,1.5,[['Suppose it is a fraction',5,15,4],['Both parts are even',10,60,4]]),
 Q('The Basel problem',1e8,2,[['Estimate the sum',15,60,-1],['Factor the sine',30,240,9],['Reach π²/6',40,480,9]]),
 Q('Fermat’s Last Theorem',1e12,5,[['The case n = 4',30,240,-1],['Germain’s approach',60,720,5],['Elliptic curves',120,1440,8],['Close the gap',200,2880,9]])];
+QUESTS.push(Q('Angles of a triangle',2e3,1.1,[['Draw a parallel',4,5,-1],['Match alternate angles',8,10,-1]]),
+Q('The Pythagorean theorem',5e3,1.2,[['Build squares on the sides',9,9,-1],['Compare the areas',18,18,4]]),
+Q('The handshake lemma',3e4,1.1,[['Count each handshake twice',14,21,-1],['Check parity',28,42,-1]]),
+Q('The quadratic formula',5e4,1.2,[['Complete the square',19,41,-1],['Take both roots',38,82,2]]),
+Q('Unique factorization',5e5,1.3,[['Show a factorization exists',24,69,-1],['Show it is the only one',48,138,4]]),
+Q('Area of a cyclic quadrilateral',2e6,1.3,[['Inscribe it in a circle',29,105,-1],['Use the half-perimeter',58,210,0]]),
+Q('Fibonacci and the golden ratio',1e7,1.3,[['Form the ratios',34,149,-1],['Find the limit',68,298,1]]),
+Q('Seven bridges of Königsberg',3e7,1.4,[['Turn land into points',39,201,-1],['Count the odd points',78,402,9]]),
+Q('The cubic formula',3e8,1.5,[['Remove the square term',44,261,-1],['Substitute two unknowns',88,522,-1],['Face square roots of negatives',132,783,3]]),
+Q('Polyhedron formula',1e9,1.4,[['Flatten the solid',49,329,-1],['Cut it into triangles',98,658,-1],['Remove them one by one',147,987,9]]),
+Q('Fermat’s little theorem',5e9,1.4,[['List the multiples',54,405,-1],['Compare the products',108,810,-1]]),
+Q('The reals are uncountable',2e10,1.6,[['List every decimal',59,489,-1],['Change the diagonal',118,978,-1]]),
+Q('Fundamental theorem of algebra',1e11,1.7,[['Study large circles',64,581,-1],['Shrink the loop',128,1162,-1],['Find the zero',192,1743,8]]),
+Q('No general quintic formula',5e11,2,[['Permute the roots',69,681,-1],['Study radicals',138,1362,-1],['Reach a contradiction',207,2043,6]]),
+Q('The 17-sided polygon',2e12,1.5,[['Split into periods',74,789,-1],['Take nested square roots',148,1578,8]]),
+Q('Insolvability and groups',1e13,2,[['Find the symmetry group',79,905,-1],['Break it into layers',158,1810,-1],['Test solvability',237,2715,7]]),
+Q('Noether’s theorem',1e14,3,[['Find a symmetry',84,1029,-1],['Vary the action',168,2058,-1],['Read off the conserved quantity',252,3087,10]]));
 const TRIPS=[['Library visit',15,2,2,.05],['Seminar',60,6,5,.15],['Conference',480,30,25,.6],['Sabbatical',1440,70,60,1]];
 const CUR=[['Möbius strip','Expeditions find 25% more lemmas'],['Klein bottle','+20% to k'],['Menger sponge','Proof stages are 20% faster'],['Penrose triangle','Clicks give twice as much'],['Tesseract','Makers work 25% faster']];
 const CH=[['No clicking','Clicking gives nothing.',1e12,10,'Clicks give twice as much'],['Arithmetic only','Only Arithmetic items can be bought.',1e10,15,'Base × 2'],['No makers','Makers cannot be bought or used.',1e12,25,'Makers 50% faster']];
@@ -177,13 +203,13 @@ function finishQuests(){
     const t=TRIPS[S.exp.t],lem=Math.round(t[2]*(1+.1*Math.max(0,level(S.exp.h)))*(1+.25*cur(0)));
     S.lem+=lem;S.inv+=t[3];let found='';
     if(rand()<t[4]){const c=Math.floor(rand()*CUR.length);S.cur[c]=(S.cur[c]||0)+1;found=` and a ${CUR[c][0]}`}
-    S.exp=null;say(`${t[0]} done: ${lem} lemmas, ${t[3]} invitations${found}.`);
+    S.exp=null;S.trips++;say(`${t[0]} done: ${lem} lemmas, ${t[3]} invitations${found}.`);
   }
   if(S.ch>=0&&S.total>=CH[S.ch][2]){const c=CH[S.ch];S.won.push(S.ch);S.thm+=c[3];S.earned+=c[3];S.ch=-1;say(`Proved the challenge ${c[0]}: +${c[3]} Theorems.`)}
 }
 
 const info=t=>`<button class="i" data-tip="${t}" aria-label="About this">?</button>`;
-const QTIPS=['Euclid showed that any finite list of primes misses at least one.','The formula is n(n+1)/2.','No fraction of whole numbers squares to exactly 2.','Euler solved it in 1734.','Andrew Wiles’s proof was published in 1995.'];
+const QTIPS=['Euclid showed that any finite list of primes misses at least one.','The formula is n(n+1)/2.','No fraction of whole numbers squares to exactly 2.','Euler solved it in 1734.','Andrew Wiles’s proof was published in 1995.','The proof uses a line parallel to one side.','Hundreds of different proofs are known.','An even number of people shake an odd number of hands.','Completing the square can be drawn with actual squares.','It is called the fundamental theorem of arithmetic.','Heron’s triangle formula is a special case.','Neighbouring terms have ratios approaching φ.','No walk crosses every bridge exactly once.','Solving cubics led mathematicians to imaginary numbers.','Vertices minus edges plus faces equals 2.','It underlies tests for primality.','Cantor’s diagonal argument dates from 1891.','Every non-constant polynomial has a complex root.','Abel published a proof in 1824.','Gauss found this at age 18.','A group tells whether an equation can be solved by radicals.','Time symmetry corresponds to conservation of energy.'];
 const HTIPS=['Set out rules for arithmetic with zero in the year 628.','His Liber Abaci (1202) helped spread Hindu-Arabic numerals in Europe.',
 'Wrote influential books on algebra and arithmetic in Baghdad.','Published the general solution of the cubic in 1545.',
 'His Elements organised geometry and number theory from axioms.','Made major progress on Fermat’s Last Theorem.',
@@ -231,7 +257,7 @@ function buyAxiom(i){
 function prestige(){const g=gainT();if(g){restart(g);say(`Proved the Integers: +${g} Theorems.`)}}
 function restart(g){
   const old=S,next=fresh();
-  for(const key of ['h','team','inv','invT','pr','pl','fav','seed','done','ach','study','played','recruits','mode','amt','ax','inf','rmode','ramt','stage','proof','exp','lem','cur','won'])next[key]=old[key];
+  for(const key of ['h','team','inv','invT','pr','pl','fav','seed','done','ach','study','played','recruits','seen','gold','trips','studies','mode','amt','ax','inf','rmode','ramt','stage','proof','exp','lem','cur','won'])next[key]=old[key];
   next.thm=old.thm+g;next.earned=old.earned+g;next.resets=old.resets+(g?1:0);
   // the exclusive choice is refunded so it can be made again
   [6,7].forEach(i=>{if(next.ax.includes(i))next.thm+=AX[i][1]});
@@ -244,8 +270,21 @@ function restart(g){
 }
 [1,5,10,25,50,100].forEach(v=>A('p'+v,1,`${v} resets`,'Starting over with better axioms.',3,v,()=>S.resets,'resets'));
 
+const sum=a=>a.reduce((t,x)=>t+(x||0),0);
+[['o',1,'Collector','Euclid’s Elements runs to thirteen books.','items owned',()=>sum(NAMES.map((x,i)=>units(i))),[10,50,100,500,1000,2500,5000,10000,25000,50000]],
+['m',1,'Workshop','Charles Babbage designed machines to compute tables.','makers',()=>sum(S.mk),[1,10,25,50,100,200,400]],
+['e',1,'Theorem hoard','Erdős joked that mathematicians turn coffee into theorems.','Theorems earned',()=>S.earned,[10,50,100,500,1000,5000]],
+['u',2,'Hours at the desk','Ancient water clocks measured time by steady flow.','hours played',()=>S.played/3600,[1,3,6,12,24,48,100,250,500,1000,2500,5000]],
+['g',2,'Spiral catcher','The golden ratio is about 1.618.','golden spirals',()=>S.gold,[1,5,10,25,50,100,250]],
+['x',2,'Explorer','Hypatia taught in Alexandria.','expeditions',()=>S.trips,[1,5,10,25,50,100,250,500]],
+['s',2,'Scholar','Sofia Kovalevskaya studied privately before earning her doctorate.','studies',()=>S.studies,[1,5,10,25,50,100,250]],
+['l',3,'Mentor','Weierstrass tutored Kovalevskaya for years.','highest level',()=>Math.max(0,...HEROES.map((x,i)=>level(i))),[1,2,3,4,5,6,7,8,10,12]],
+['c',3,'Assembly','The first International Congress of Mathematicians met in Zürich in 1897.','copies',()=>sum(S.h),[5,25,50,100,250,500,1000,2500,5000,10000]],
+['q',3,'Legends','Abel died at 26, yet reshaped algebra.','legendary copies',()=>sum(HEROES.map((x,i)=>x[1]===2?S.h[i]:0)),[1,3,5,10,25,50,100,250]]]
+.forEach(([k,g,name,why,unit,get,goals])=>{LF[k]=[name,why];goals.forEach(v=>A(k+v,g,name,why,1,v,get,unit))});
+
 const fresh=()=>({v:1,n:0,total:0,own:NAMES.map(()=>0),gen:NAMES.map(()=>0),mk:NAMES.map(()=>0),tab:0,br:[],mode:'one',amt:10,auto:false,h:HEROES.map(()=>0),team:[],inv:10,invT:0,
-pr:0,pl:0,fav:8,seed:(Math.random()*2**32)>>>0,done:[],ach:[],thm:0,earned:0,resets:0,ax:[],inf:0,rmode:'one',ramt:10,stage:[],proof:null,exp:null,lem:0,cur:[],won:[],ch:-1,played:0,recruits:0,ag:0,study:null,t:Date.now()});
+pr:0,pl:0,fav:8,seed:(Math.random()*2**32)>>>0,done:[],ach:[],seen:[],gold:0,trips:0,studies:0,thm:0,earned:0,resets:0,ax:[],inf:0,rmode:'one',ramt:10,stage:[],proof:null,exp:null,lem:0,cur:[],won:[],ch:-1,played:0,recruits:0,ag:0,study:null,t:Date.now()});
 let S=fresh();
 
 const level=i=>S.h[i]?Math.floor(Math.log2(S.h[i])):-1;
@@ -277,7 +316,7 @@ function buy(i,what){
   S.n-=d.cost;(what?S.mk:S.own)[i]+=d.k;
 }
 const shown=i=>i%10===0||units(i)>0||units(i-1)>0;
-const fmt=x=>x<1e6?(+x.toFixed(x<100?1:0)).toLocaleString():x.toExponential(2).replace('+','');
+const fmt=x=>Math.abs(x)<1e6?(+x.toFixed(x<100?1:0)).toLocaleString():x.toExponential(2).replace('+','');
 const $=id=>document.getElementById(id);
 const say=t=>{$('msg').textContent=t;if(/^(Achievement|Proved)|is open|legendary/.test(t))burst()};
 const still=()=>typeof matchMedia==='function'&&matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -332,7 +371,7 @@ function advance(sec){
   }
   const every=60/(1+.1*rank(power_(5)+1)+.1*lv(54));
   S.invT+=sec;const k=Math.floor(S.invT/every);S.inv+=k;S.invT-=k*every;
-  if(S.study&&Date.now()>=S.study.end){add(S.study.i);say(`Study finished: one more ${HEROES[S.study.i][0]}.`);S.study=null}
+  if(S.study&&Date.now()>=S.study.end){add(S.study.i);say(`Study finished: one more ${HEROES[S.study.i][0]}.`);S.studies++;S.study=null}
   finishQuests();
 }
 
@@ -351,6 +390,7 @@ function decode(str){
   for(const key of ['own','gen','mk'])if(Array.isArray(d[key])&&d[key].length===10){const a=NAMES.map(()=>0);d[key].forEach((v,i)=>a[MAP[i]]=v);d[key]=a}
   const out=Object.assign(fresh(),d);
   if(!BRANCH[out.tab])out.tab=0;
+  if(!Array.isArray(out.seen))out.seen=[];
   if(![out.lem,out.ramt].every(num)||![out.stage,out.cur,out.won].every(Array.isArray)||!(out.ch===-1||CH[out.ch])||(out.proof&&!QUESTS[out.proof.i])||(out.exp&&!TRIPS[out.exp.t]))throw Error('bad save');
   if(![out.thm,out.earned,out.resets,out.inf].every(num)||!Array.isArray(out.ax)||!out.ax.every(i=>AX[i]))throw Error('bad save');
   if(![out.own,out.gen,out.mk].every(a=>Array.isArray(a)&&a.length===NAMES.length&&a.every(num))||!Array.isArray(out.br)||!num(out.amt)||!['one','rank','max','custom'].includes(out.mode))throw Error('bad save');
@@ -374,7 +414,38 @@ function load(){
 }
 
 const last={};
-const set=(id,html)=>{if(last[id]!==html)$(id).innerHTML=last[id]=html};
+// pattern, term, what it does in the game
+const TERMS=[['lemmas?','Lemmas','Materials spent to start each proof stage. Expeditions bring them back.'],
+['invitations?','Invitations','Spend one to recruit one mathematician. One arrives about every minute, and quests and expeditions give more.'],
+['makers?','Makers','Each maker slowly produces free copies of its item.'],
+['ranks?','Rank','Goes up at 2, 4, 8, 16 and so on. Each rank doubles that item’s power.'],
+['Theorems?','Theorems','Earned by prestige and challenges. Spend them on axioms. Every one ever earned also adds 1% to k.'],
+['axioms?','Axioms','Permanent upgrades bought with Theorems.'],
+['prestige','Prestige','Restart your run in exchange for Theorems.'],
+['base','Base (b)','What your arithmetic items produce each second.'],
+['multiplier','Multiplier (m)','Multiplies the base. Raised mostly by Algebra.'],
+['power|exponent','Exponent (e)','The base times the multiplier is raised to this. Raised by Geometry.'],
+['debt|below zero','Debt','After your first prestige you may spend up to one hour of production below zero.'],
+['curiosit(?:y|ies)','Curiosities','Rare expedition finds with permanent bonuses.'],
+['Pigeonhole meter','Pigeonhole meter','Counts down to a guaranteed rare or legendary recruit.'],
+['legendary','Legendary','The rarest and strongest mathematicians.'],
+['proofs?','Proofs','Timed, multi-stage quests that cost lemmas and permanently raise k.'],
+['expeditions?','Expeditions','Send a mathematician away for a while to bring back lemmas and invitations.'],
+['challenges?','Challenges','Restarted runs with a restriction and a one-time reward.'],
+['Field(?= up)','Field','Only mathematicians on your team give their boost.']];
+const TERMRE=new RegExp('\\b(?:'+TERMS.map(t=>'('+t[0]+')').join('|')+')(?![\\w-])','gi');
+// underline the first use of each term in a block, never inside a button or list
+function gloss(html){
+  let skip=0;const seen=new Set();
+  return html.split(/(<[^>]*>)/).map((part,n)=>{
+    if(n%2){if(/^<(button|select)/.test(part))skip++;else if(/^<\/(button|select)/.test(part))skip--;return part}
+    return skip?part:part.replace(TERMRE,(...m)=>{const i=m.slice(1,TERMS.length+1).findIndex(x=>x);
+      if(seen.has(i))return m[0];seen.add(i);
+      return `<span class="term" tabindex="0" data-tip="${TERMS[i][2]}">${m[0]}</span>`});
+  }).join('');
+}
+document.addEventListener('click',e=>{if(e.target.dataset?.tip)tip(e.target);else if(!e.target.closest?.('button'))$('tip').hidden=true});
+const set=(id,html)=>{if(last[id]!==html){last[id]=html;$(id).innerHTML=gloss(html)}};
 const btn=(a,label,on=true,i=0)=>`<button data-a="${a}" data-i="${i}" ${on?'':'disabled'}>${label}</button>`;
 const row=(title,sub,control,cls='')=>`<div class="row ${cls}"><div>${title}<small>${sub}</small></div>${control}</div>`;
 function render(){
@@ -401,7 +472,8 @@ function render(){
   set('tabs',tabs);
   set('shop',body+(isOpen(7)||has(3)?btn('auto',`Automation ${S.auto?'on':'off'}`):''));
   const owned0=HEROES.map((h,i)=>i).filter(i=>S.h[i]);
-  set('quests',`<p>Lemmas: ${S.lem}</p><h2>Proofs</h2>`+QUESTS.map((q,i)=>{
+  set('quests',`<p>Lemmas: ${S.lem}</p><h2>Proofs</h2>`+`<small>${S.done.length} of ${QUESTS.length} proved. New proofs appear as you finish these.</small>`+QUESTS.map((q,i)=>i).sort((a,b)=>S.done.includes(a)-S.done.includes(b)||QUESTS[a].need-QUESTS[b].need)
+  .filter((i,n)=>n<5||S.done.includes(i)||S.proof?.i===i).map(i=>{const q=QUESTS[i];
     const n=S.stage[i]||0,st=q.stages[n],title=q.name+info(QTIPS[i]);
     if(S.done.includes(i))return row(title,`k × ${q.mult}`,'∎','got');
     const who=st[3]>=0?`, needs ${HEROES[st[3]][0]}`:'';
@@ -442,7 +514,7 @@ function render(){
     +Object.entries(lads).map(([key,list])=>{
       const have=list.filter(a=>got.has(a.id)).length,next=list.find(a=>!got.has(a.id)),a=next||list[0];
       const [name,why]=key[0]==='i'?[NAMES[+key.slice(1)],FACT2[+key.slice(1)]]:LF[key]||[a.name,a.why];
-      return row(`${name} ${'★'.repeat(have)}${'☆'.repeat(list.length-have)}${info(why)}`,next?`Next: ${fmt(a.goal)} ${a.unit} (+${a.pct}%). Now ${fmt(Math.floor(Math.min(a.get(),a.goal)))}`:'All earned',next?`${have}/${list.length}`:'✓',next?(have?'':'no'):'got')}).join(''));
+      return row(`${name} ${list.length>5?'★ '+have+' of '+list.length:'★'.repeat(have)+'☆'.repeat(list.length-have)}${info(why)}`,next?`Next: ${fmt(a.goal)} ${a.unit} (+${a.pct}%). Now ${fmt(Math.floor(Math.min(a.get(),a.goal)))}`:'All earned',next?`${have}/${list.length}`:'✓',next?(have?'':'no'):'got')}).join(''));
   }
 }
 
@@ -461,17 +533,23 @@ setInterval(()=>{
   S.mode=mode;
 },1000);
 
-const FACTS=['There are more ways to shuffle a deck of cards than seconds since the Big Bang.',
+const FACTS=['Zero was treated as a number by Brahmagupta in 628.','The word hypotenuse comes from Greek for stretching under.','A pizza of radius z and thickness a has volume pi z z a.','The number 2,520 is the smallest divisible by every number from 1 to 10.','Any whole number is divisible by 3 if its digit sum is.','There are 43,252,003,274,489,856,000 positions of a Rubik’s cube.','Bees build hexagonal cells, which save wax.','The number 1,001 equals 7 × 11 × 13.','A shape of constant width need not be a circle.','Some British coins are curves of constant width.','The angle of the golden ratio is about 137.5 degrees.','Sunflower seed spirals often come in Fibonacci numbers.','There are infinitely many Pythagorean triples.','The smallest perfect number is 6.','The word mathematics comes from Greek for something learned.','A regular tetrahedron has four triangular faces.','A cube can be cut to leave a hexagonal cross-section.','Negative numbers appear in the ancient Chinese Nine Chapters.','The symbol for infinity was introduced by John Wallis.','The symbol π was popularised by Euler.','Ada Lovelace described a way for a machine to compute Bernoulli numbers.','Ramanujan taught himself much of mathematics.','The number 1729 is also 12 cubed plus 1.','The sum of the angles of a pentagon is 540 degrees.','A hexagon has nine diagonals.','Every planar graph can be drawn with straight edges.','A tree with n points has n − 1 edges.','Goldbach’s conjecture is still unproved.','The Collatz conjecture is still unsolved.','Nobody knows whether an odd perfect number exists.','The Poincaré conjecture was proved by Grigori Perelman.','Florence Nightingale used diagrams to argue for sanitary reform.','The median is less swayed by extreme values than the mean.','Correlation does not by itself show causation.','Imaginary numbers are routine in electrical engineering.','The square of i is −1.','e to the i pi, plus 1, equals 0.','Nine times any single digit gives digits that add to nine.','A circle has infinitely many lines of symmetry.','A light year measures distance, not time.','Every odd square leaves remainder 1 when divided by 8.','Doubling a penny daily for 30 days passes five million dollars.','There are 2,598,960 five-card poker hands.','The number 5 is the only prime ending in 5.','The Sierpinski triangle has zero area.','Hilbert posed 23 famous problems around 1900.','The first computer programs predate electronic computers.','A catenary, not a parabola, is the shape of a hanging chain.','An octagon tiling needs squares to fill the gaps.','The word average once related to shipping losses.','Tiles discovered in 2023 include a single shape that never repeats.','A polygon with 1,000 sides is called a chiliagon.','Zero is an even number.','A prime larger than 3 is always one away from a multiple of 6.','The word calculus is Latin for a small pebble.','There are exactly five regular convex solids.','The sum of the first n odd numbers is n squared.','111,111,111 squared is 12,345,678,987,654,321.','A soap film spanning a wire frame tends to minimize its area.','The equals sign was first drawn as two parallel lines by Robert Recorde.','1 is not counted as a prime, so that factorizations stay unique.','Every even perfect number ends in 6 or 8.','A googol is a 1 followed by 100 zeros.','Any map of a country placed on the ground in it has a point lying exactly above the spot it shows.','At any moment, two opposite points on the equator have the same temperature.','The digits of π have been computed to trillions of places.','Seven riffle shuffles mix a deck of cards fairly well.','The number e appears naturally in compound interest.','A knot in mathematics is a closed loop, with no loose ends.','Four colors suffice for maps, and the proof relied on a computer.','The harmonic series grows without limit, but very slowly.','Hexadecimal uses sixteen digits, 0 to 9 and A to F.','Maryam Mirzakhani was the first woman to win a Fields Medal.','The Fields Medal is awarded every four years.','A triangle on a sphere has angles adding to more than 180 degrees.','Every positive whole number is a sum of at most four squares.','There are more ways to shuffle a deck of cards than seconds since the Big Bang.',
 'A Möbius strip has only one side and one edge.','In a group of 23 people, a shared birthday is more likely than not.',
 '0.999… with endless nines is exactly equal to 1.','Nobody knows whether there are infinitely many twin primes.',
-'There are more real numbers than whole numbers, even though both are infinite.','A map drawn on a flat sheet needs at most four colors.'];
+'There are more real numbers than whole numbers, even though both are infinite.','A map drawn on a flat sheet needs at most four colors.','2 is the only prime that is also even.','The first five primes add up to 28, a perfect number.','91 looks prime but equals 7 × 13.','There are 25 primes below 100.','Gaps between primes can be as long as you like.','There is always a prime between n and 2n, for n above 1.','41 plus n squared plus n is prime for n from 0 to 39.','A palindromic prime reads the same both ways, such as 131.','Every fourth power of a whole number ends in 0, 1, 5 or 6.','No square number ends in 2, 3, 7 or 8.','The square root of 2 is about 1.414.','π is not the root of any polynomial with whole number coefficients.','22/7 is slightly larger than π.','355/113 matches π to six decimal places.','Pi Day is March 14.','The number e is about 2.718.','A factorial grows faster than any fixed exponential.','10! seconds is exactly six weeks.','70! is larger than a googol.','A googolplex has a googol zeros after the 1.','1/7 repeats the six digits 142857.','1/81 gives the digits 012345679, repeating.','The number 9 is the largest single digit cube plus one.','153 equals 1³ + 5³ + 3³.','100 can be written as 99 + 99/99.','2 to the 10th is 1,024, close to a thousand.','3² + 4² = 5².','3³ + 4³ + 5³ = 6³.','The only consecutive perfect powers are 8 and 9.','Triangular numbers count dots stacked in triangles.','Two consecutive triangular numbers add to a square.','36 is both a square and a triangular number.','The Fibonacci number 144 is also 12 squared.','Every third Fibonacci number is even.','Lucas numbers follow the Fibonacci rule but start with 2 and 1.','Pascal’s triangle rows add to powers of two.','Shade the odd entries of Pascal’s triangle and a Sierpinski pattern appears.','A square has eight symmetries.','There are 17 distinct wallpaper symmetry patterns.','Only three regular polygons tile the plane: triangles, squares and hexagons.','A soccer ball pattern often uses 12 pentagons and 20 hexagons.','A sphere has the least surface area for its volume.','Gabriel’s horn has finite volume but infinite surface area.','A torus is the shape of a doughnut’s surface.','A coffee mug and a doughnut are the same to a topologist.','A Klein bottle cannot sit in three dimensions without crossing itself.','You cannot comb a hairy ball flat without a cowlick.','Parallel lines do not exist on a sphere’s great circles.','The shortest route on a globe follows a great circle.','A cycloid is the fastest sliding path between two points.','A parabolic mirror focuses parallel rays to one point.','Sound from one focus of an ellipse reflects to the other.','A regular pentagon’s diagonal to side ratio is the golden ratio.','The diagonals of a rhombus cross at right angles.','Any triangle can tile the plane.','Any quadrilateral can tile the plane.','The medians of a triangle meet at one point.','A triangle inscribed in a semicircle has a right angle.','Galileo noticed that squares can be paired with all whole numbers.','Hilbert’s imagined hotel can always fit another guest.','Fractions can be listed one by one, like whole numbers.','The continuum hypothesis cannot be settled from the usual axioms.','Russell’s paradox shook early set theory.','A barber who shaves all who do not shave themselves cannot exist.','The Monty Hall puzzle favors switching doors.','With 70 people, a shared birthday is about 99.9% likely.','Getting ten heads in a row has odds of 1 in 1,024.','A fair die averages 3.5 per roll.','Simpson’s paradox can reverse a trend when groups are combined.','Buffon’s needle can estimate π by chance.','Benford’s law says many datasets favor a leading 1.','Your friends tend to have more friends than you do, on average.','The mode is the most frequent value.','Al-Khwarizmi’s name gave us the word algorithm.','Emmy Noether transformed abstract algebra.','Sophie Germain wrote to Gauss under a man’s name.','Galois wrote key ideas down the night before a fatal duel.','Euler kept producing mathematics after losing his sight.','Archimedes bounded π using polygons with 96 sides.','Eratosthenes estimated the size of the Earth using shadows.','Newton and Leibniz developed calculus independently.','George Boole’s logic underlies digital circuits.','Alan Turing helped break wartime German codes.','The Abel Prize has been awarded since 2003.','There is no Nobel Prize in mathematics.','Roman numerals have no symbol for zero.','The Maya used a symbol for zero.','Computers store numbers in base 2.','A byte can take 256 values.','Public key cryptography can rely on how hard factoring is.','A barcode’s last digit checks for errors.','The Tower of Hanoi with n disks needs 2ⁿ − 1 moves.','Chess has more possible games than atoms in the observable universe.','Conway’s Game of Life can simulate any computer.'];
 let factTimer;
 const hideFact=()=>$('fact').hidden=true;
 function showFact(){
-  $('facttext').textContent=FACTS[Math.floor(Math.random()*FACTS.length)];
-  $('fact').hidden=false;clearTimeout(factTimer);factTimer=setTimeout(hideFact,12000);
+  let pool=[...FACTS.keys()].filter(i=>!S.seen.includes(i));
+  const repeat=!pool.length;
+  if(repeat)pool=[...FACTS.keys()];
+  const next=pool[Math.floor(Math.random()*pool.length)];
+  if(!repeat)S.seen.push(next);
+  $('facttext').textContent=FACTS[next];
+  $('fact').hidden=false;
+  const bar=$('factbar');bar.style.animation='none';void bar.offsetWidth;bar.style.animation='';clearTimeout(factTimer);factTimer=setTimeout(hideFact,12000);
 }
-setTimeout(showFact,20000);setInterval(showFact,120000);
+(function next(ms){setTimeout(()=>{showFact();next(S.seen.length<FACTS.length?120000:300000)},ms)})(20000);
 
 function tip(el){
   const t=$('tip'),r=el.getBoundingClientRect();
@@ -484,6 +562,9 @@ document.addEventListener('pointerout',e=>{if(e.target.dataset.tip&&e.pointerTyp
 document.addEventListener('focusin',e=>{if(e.target.dataset.tip)tip(e.target)});
 addEventListener('scroll',()=>$('tip').hidden=true);
 
+function count(x,y){const g=clickGain();float('+'+fmt(g),x,y,'gold',Math.random()*80-40);pulse=1;S.n+=g;S.total+=g}
+$('click').addEventListener('pointerdown',e=>{if(e.button===0){count(e.clientX,e.clientY);render()}});
+
 document.addEventListener('click' ,e=>{
   const b=e.target.closest('button');if(!b)return;
   const a=b.dataset.a,i=+b.dataset.i;
@@ -495,7 +576,7 @@ document.addEventListener('click' ,e=>{
   if(a==='axiom')buyAxiom(i);
   if(a==='ff'){for(const t of [S.study,S.proof,S.exp])if(t)t.end-=i*1000;advance(i);say('Skipped ahead.')}
   if(a==='clicks'){const g=clickGain()*i;S.n+=g;S.total+=g}
-  if(b.id==='click'){const g=clickGain();float('+'+fmt(g),e.clientX||innerWidth/2,e.clientY||200,'gold',Math.random()*80-40);pulse=1;S.n+=g;S.total+=g}
+  if(b.id==='click'&&e.detail===0)count(innerWidth/2,200);
   if(a==='tab')S.tab=i;
   if(a==='ag')S.ag=i;
   if(a==='item')buy(i,0);
@@ -517,6 +598,7 @@ document.addEventListener('click' ,e=>{
 document.addEventListener('change',e=>{if(e.target.id==='fav')S.fav=+e.target.value});
 
 load();$('amt').value=S.amt;render();
+$('glossary').innerHTML=TERMS.map(t=>`<p><strong>${t[1]}</strong><small>${t[2]}</small></p>`).join('');
 
 // sunflower of dots at the golden angle: it gains seeds as your total grows
 const COLORS=['#ffd35c','#f2f0e6','#7fd1ff','#ff9e9e','#c6a4ff','#9ff0a8','#ffb46b','#ff8fd0'];
@@ -543,7 +625,7 @@ function golden(){
   if(!document.createElement)return;
   const b=document.createElement('button');b.id='gold';b.textContent='φ';b.setAttribute('aria-label','Golden spiral bonus');
   b.style.left=10+Math.random()*75+'vw';b.style.top=20+Math.random()*60+'vh';
-  b.onclick=()=>{const g=Math.max(100,rate()*120);S.n+=g;S.total+=g;say(`Golden spiral: +${fmt(g)}`);burst();b.remove()};
+  b.onclick=()=>{const g=Math.max(100,rate()*120);S.gold++;S.n+=g;S.total+=g;say(`Golden spiral: +${fmt(g)}`);burst();b.remove()};
   document.body.appendChild(b);setTimeout(()=>b.remove(),12000);
 }
 (function later(){setTimeout(()=>{golden();later()},120000+Math.random()*180000)})();
