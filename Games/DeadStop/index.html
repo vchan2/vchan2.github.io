@@ -26,6 +26,7 @@ table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
 td,th{padding:.35rem;border-bottom:1px solid var(--mute);text-align:right}
 td:first-child,th:first-child{text-align:left}
 [hidden]{display:none!important}
+#qr{width:max-content;margin:1rem auto;padding:1rem;background:#fff}
 p{color:var(--mute)}
 </style>
 </head>
@@ -50,6 +51,7 @@ p{color:var(--mute)}
 
 <section id="lobby" hidden>
   <p>Room code</p><div class="num" id="room" style="font-size:3rem"></div>
+  <div id="qr" hidden></div>
   <p id="who"></p>
   <button id="deal">Start game</button>
 </section>
@@ -67,6 +69,7 @@ p{color:var(--mute)}
 </main>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <script>
 const $=id=>document.getElementById(id);
 const fmt=ms=>(ms/1000).toFixed(3);
@@ -107,7 +110,7 @@ function host(name){
   const code=Array.from({length:4},()=>'ABCDEFGHJKLMNPQRSTUVWXYZ'[Math.random()*24|0]).join('');
   peer=new Peer('deadstop-'+code);
   peer.on('error',()=>fail('Could not create the room. Try again.'));
-  peer.on('open',()=>{me='host';S=newState([player(me,name)]);$('room').textContent=code;render()});
+  peer.on('open',()=>{me='host';S=newState([player(me,name)]);$('room').textContent=code;makeQR(code);render()});
   peer.on('connection',c=>{
     c.on('data',d=>{
       if(!S||!d)return;
@@ -127,6 +130,12 @@ function host(name){
       checkRound();sync();
     });
   });
+}
+
+function makeQR(code){
+  $('qr').replaceChildren();
+  $('qr').hidden=!window.QRCode;
+  if(window.QRCode)new QRCode($('qr'),{text:location.href.split(/[?#]/)[0]+'?room='+code,width:200,height:200});
 }
 
 function join(name){
@@ -250,9 +259,16 @@ function leave(){
   const p=peer;peer=hostConn=S=null;conns={};doneRound=0;
   if(p)p.destroy();
   $('begin').disabled=false;$('clock').textContent='0.000';
-  show('setup');
+  $('qr').hidden=true;show('setup');
 }
 $('quit').onclick=leave;
+
+const invited=new URLSearchParams(location.search).get('room');
+if(invited){
+  $('kind').value='join';$('kind').onchange();
+  $('code').value=invited.slice(0,4).toUpperCase();
+  $('name').focus();
+}
 </script>
 </body>
 </html>
