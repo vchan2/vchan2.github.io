@@ -1,1 +1,301 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Tic-tac-toeception</title>
+<meta name="claude:search" content="A two-player nested tic-tac-toe game, also known as ultimate tic-tac-toe, with a two-deep and a three-deep level. Players take turns on one device; each move sends the opponent to a matching board.">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--bg:#eef0f7;--cell:#fff;--ink:#222a4d;--x:#c92a55;--o:#0d6f9e;--go:#ffe58a;box-sizing:border-box;padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#151a30;--cell:#222946;--ink:#e6e9fa;--x:#ff7898;--o:#5cc8f2;--go:#6b5a14}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#151a30;--cell:#222946;--ink:#e6e9fa;--x:#ff7898;--o:#5cc8f2;--go:#6b5a14}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 'Bricolage Grotesque',system-ui,sans-serif}
+main{max-width:780px;margin:auto;padding:16px}
+h1{font-size:clamp(1.7rem,7vw,2.8rem);font-weight:800;margin:0 0 8px;letter-spacing:-.02em}
+.bar{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}
+button{font:inherit;color:inherit;cursor:pointer}
+.bar select,.bar input{font:inherit;color:inherit}
+.bar button,.bar select,.bar input{background:var(--cell);border:2px solid var(--ink);border-radius:6px;padding:5px 12px}
+.bar button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+#status{font-weight:800;font-size:1.2rem;min-height:1.6em;margin:0 0 10px}
+button:disabled:not(.cell){opacity:.4}#qr img{width:180px;height:180px;background:#fff;image-rendering:pixelated}
+.X{color:var(--x)}.O{color:var(--o)}
+#scroll{overflow:auto}
+#board{width:100%;aspect-ratio:1;container-type:inline-size}
+#board.zoom{width:250%}
+.grid{display:grid;grid-template:repeat(3,minmax(0,1fr))/repeat(3,minmax(0,1fr));gap:2.5%;width:100%;height:100%;padding:1.5%;position:relative;container-type:size;background:var(--ink)}
+.grid .grid{gap:2px;padding:2px}
+.cell{border:0;padding:0;background:var(--cell);min-width:0;min-height:0;container-type:size;display:grid;place-items:center;font-weight:800}
+.cell span{font-size:78cqmin;line-height:1}
+.cell.open{background:var(--go)}
+.cell:disabled{cursor:default}
+.cell.last{box-shadow:inset 0 0 0 2px var(--ink)}
+.grid[data-w]::after{content:attr(data-w);position:absolute;inset:0;display:grid;place-items:center;font-size:85cqmin;font-weight:800;background:color-mix(in srgb,var(--cell) 78%,transparent)}
+.grid[data-w=X]::after{color:var(--x)}.grid[data-w=O]::after{color:var(--o)}
+.grid[data-w=D]::after{content:'–'}
+:focus-visible{outline:3px solid var(--o);outline-offset:1px}
+</style>
+</head>
+<body>
+<main>
+<h1>Tic-tac-toeception</h1>
+<div class="bar">
+<select id="mode" aria-label="Opponent"><option value="local">2 players, this device</option><option value="easy">Computer: easy</option><option value="medium">Computer: medium</option><option value="hard">Computer: hard</option><option value="online">Online with a friend</option></select>
+</div>
+<div id="online" hidden>
+<div class="bar"><button id="host">Create room</button><input id="code" placeholder="Room code" aria-label="Room code" maxlength="5" size="10" autocapitalize="characters"><button id="join">Join</button></div>
+<p id="net" aria-live="polite"></p><div id="qr"></div>
+</div>
+<div class="bar">
+<button id="l1">Level 1</button><button id="l2">Level 2</button>
+<button id="undo">Undo</button><button id="new">New game</button><button id="zoom" aria-pressed="false">Zoom</button>
+</div>
+<p id="status" aria-live="polite"></p>
+<div id="scroll"><div id="board"></div></div>
+<p>You are X against the computer. Online, the room’s creator is X.</p>
+<p>The spot you play in a small grid sends your opponent to the matching board. Win a board to claim its square one size up. If you’re sent to a finished board, play anywhere open. Highlighted squares are legal moves.</p>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
+<script>
+const LINES=['012','345','678','036','147','258','048','246'];
+const KEY='toeception';
+const $=id=>document.getElementById(id);
+let level=1,moves=[],status={},target='',cells={},grids={},newArmed=0;
+let mode='local',peer=null,conn=null,me='X',timer=0,history=[],cache=new Map();
 
+const prefixes=p=>[...p].map((_,i)=>p.slice(0,i+1));
+const turn=()=>moves.length%2?'O':'X';
+const legal=p=>!status['']&&p.startsWith(target)&&!prefixes(p).some(q=>status[q]);
+const dirty=m=>{for(let k=0;k<=m.length;k++)cache.delete(m.slice(0,k))};
+
+function apply(m){
+  const undo={target,set:[m]};
+  status[m]=turn();moves.push(m);
+  for(let k=level;k>=0;k--){
+    const p=m.slice(0,k);
+    if(status[p])continue;
+    const kids=[0,1,2,3,4,5,6,7,8].map(i=>status[p+i]);
+    const line=LINES.find(l=>{const a=kids[l[0]];return a&&a!=='D'&&a===kids[l[1]]&&a===kids[l[2]]});
+    if(line)status[p]=kids[line[0]];
+    else if(kids.every(Boolean))status[p]='D';
+    else continue;
+    undo.set.push(p);
+  }
+  target=m.slice(1);
+  if(prefixes(target).some(q=>status[q]))target='';
+  history.push(undo);dirty(m);
+}
+function unapply(){
+  const u=history.pop(),m=moves.pop();
+  u.set.forEach(p=>delete status[p]);target=u.target;dirty(m);
+}
+function replay(list){
+  moves=[];status={};target='';history=[];cache.clear();
+  for(const m of list)if(typeof m==='string'&&m.length===level+1&&legal(m))apply(m);
+}
+function legalMoves(){
+  const out=[];
+  (function gen(p){
+    if(status[p])return;
+    if(p.length===level+1)out.push(p);else for(let i=0;i<9;i++)gen(p+i);
+  })(target);
+  return out;
+}
+
+/* Computer players */
+const pick=a=>a[Math.random()*a.length|0];
+// Size of the biggest board this move wins (0 if none).
+function gain(m){
+  const who=turn();apply(m);
+  const set=history.at(-1).set.slice(1);unapply();
+  let best=0;
+  apply(m);for(const p of set)if(status[p]===who)best=Math.max(best,level+1-p.length);unapply();
+  return best;
+}
+function medium(){
+  const all=legalMoves().sort(()=>Math.random()-.5);
+  let best=0,win;
+  for(const m of all){const g=gain(m);if(g>best){best=g;win=m}}
+  if(win)return win;
+  // Give away the smallest prize possible, ideally nothing.
+  let least=9,safe;
+  for(const m of all){
+    apply(m);let worst=0;
+    for(const r of legalMoves()){worst=Math.max(worst,gain(r));if(worst>=least)break}
+    unapply();
+    if(worst<least){least=worst;safe=m;if(!worst)break}
+  }
+  return safe;
+}
+// Estimated chance [X, O] of ending up with board p.
+function odds(p){
+  const s=status[p];
+  if(s)return s==='X'?[1,0]:s==='O'?[0,1]:[0,0];
+  if(p.length===level+1)return[.4,.4];
+  let v=cache.get(p);
+  if(!v){
+    const k=[0,1,2,3,4,5,6,7,8].map(i=>odds(p+i));
+    v=[0,1].map(j=>{let t=0;for(const l of LINES)t+=k[l[0]][j]*k[l[1]][j]*k[l[2]][j];return t/(t+.75)});
+    cache.set(p,v);
+  }
+  return v;
+}
+function hard(){
+  let end=Date.now()+(level===1?1200:2500);
+  const TIME={};
+  function search(depth,a,b){
+    const w=status[''];
+    if(w)return w==='D'?0:-1000-depth; // the player who just moved won
+    if(!depth){const v=odds('');return (v[0]-v[1])*(turn()==='X'?100:-100)}
+    for(const m of legalMoves()){
+      if(Date.now()>end)throw TIME;
+      apply(m);
+      let v;try{v=-search(depth-1,-b,-a)}finally{unapply()}
+      if(v>a){a=v;if(a>=b)break}
+    }
+    return a;
+  }
+  let order=legalMoves().sort(()=>Math.random()-.5),best=order[0];
+  try{
+    for(let depth=1;depth<=12;depth++){
+      let a=-Infinity,found=order[0];
+      for(const m of order){
+        apply(m);
+        let v;try{v=-search(depth-1,-Infinity,-a)}finally{unapply()}
+        if(v>a){a=v;found=m;if(depth>1)best=m}
+        if(Date.now()>end&&depth>1)throw TIME;
+      }
+      best=found;order=[best,...order.filter(m=>m!==best)];
+    }
+  }catch(e){if(e!==TIME)throw e}
+  return best;
+}
+const isCpu=()=>['easy','medium','hard'].includes(mode);
+function think(){
+  clearTimeout(timer);
+  if(!isCpu()||status['']||turn()!=='O')return;
+  timer=setTimeout(()=>{
+    apply(mode==='easy'?pick(legalMoves()):mode==='medium'?medium():hard());render();
+  },350);
+}
+
+/* Online play: the creator holds the game and sends it to the friend */
+const connected=()=>conn&&conn.open;
+const note=t=>$('net').textContent=t;
+function send(){if(connected()&&me==='X')conn.send({level,moves})}
+function leave(){
+  const p=peer;peer=conn=null;if(p)p.destroy();
+  me='X';$('qr').innerHTML='';note('');
+}
+function wire(c,p){
+  conn=c;
+  c.on('open',()=>{if(p!==peer)return;$('qr').innerHTML='';note('Connected. You are '+me+'.');send();render()});
+  c.on('data',d=>{
+    if(p!==peer||!d)return;
+    if(me==='X'){if(turn()==='O'&&typeof d.move==='string'&&d.move.length===level+1&&legal(d.move))apply(d.move);send();render()}
+    else if((d.level===1||d.level===2)&&Array.isArray(d.moves))start(d.level,d.moves);
+  });
+  c.on('close',()=>{if(p!==peer)return;conn=null;note('Your friend disconnected.'+(me==='X'?' They can rejoin with the same code.':' Tap Join to reconnect.'));render()});
+}
+function online(code){
+  if(!window.Peer){note('Online play couldn’t load. Check your connection and reload.');return}
+  leave();
+  const hosting=!code;
+  if(hosting)code=Array.from({length:5},()=>pick([...'ABCDEFGHJKMNPQRSTUVWXYZ23456789'])).join('');
+  me=hosting?'X':'O';$('code').value=code;
+  note('Connecting…');
+  const p=peer=hosting?new Peer('toeception-'+code):new Peer();
+  start(level);
+  p.on('open',()=>{
+    if(p!==peer)return;
+    if(!hosting){wire(p.connect('toeception-'+code,{reliable:true}),p);return}
+    const link=location.origin+location.pathname+'?room='+code;
+    note('Room code: '+code+'. Waiting for your friend. They can scan this or enter the code.');
+    if(window.qrcode){const q=qrcode(0,'M');q.addData(link);q.make();$('qr').innerHTML=q.createImgTag(5,8)}
+  });
+  p.on('connection',c=>{if(p!==peer||connected()){c.on('open',()=>c.close());return}wire(c,p)});
+  p.on('error',e=>{if(p===peer)note(e.type==='peer-unavailable'?'No room with that code. Check it and try again.':'Connection problem ('+e.type+'). Try again.')});
+}
+
+function make(p){
+  if(p.length===level+1){
+    const b=cells[p]=document.createElement('button');
+    b.className='cell';b.innerHTML='<span></span>';
+    b.setAttribute('aria-label','Square '+[...p].map(d=>+d+1).join(', '));
+    b.onclick=()=>{
+      if(!legal(p))return;
+      if(mode==='online'&&me==='O'){conn.send({move:p});return}
+      apply(p);send();render();
+    };
+    return b;
+  }
+  const g=grids[p]=document.createElement('div');g.className='grid';
+  for(let i=0;i<9;i++)g.append(make(p+i));
+  return g;
+}
+function render(){
+  const net=mode==='online';
+  const mine=net?connected()&&turn()===me:!isCpu()||turn()==='X';
+  for(const p in cells){
+    const b=cells[p],s=status[p]||'';
+    b.firstChild.textContent=s;b.firstChild.className=s;
+    b.disabled=!mine||!legal(p);
+    b.classList.toggle('open',!b.disabled);
+    b.classList.toggle('last',p===moves.at(-1));
+  }
+  for(const p in grids){
+    if(status[p])grids[p].dataset.w=status[p];else delete grids[p].dataset.w;
+  }
+  const w=status[''];
+  $('status').innerHTML=w?(w==='D'?'It’s a draw.':`<span class="${w}">${w}</span> wins the game!`)
+    :net&&!connected()?'Waiting to connect':`<span class="${turn()}">${turn()}</span> to play${target?'':' anywhere'}`+(isCpu()&&!mine?' (computer is thinking)':'');
+  $('undo').disabled=net;
+  for(const id of['l1','l2','new'])$(id).disabled=net&&me==='O';
+  if(!net)try{localStorage.setItem(KEY,JSON.stringify({level,moves,mode}))}catch(e){}
+  think();
+}
+function start(l,list=[]){
+  level=l;cells={};grids={};replay(list);
+  $('board').replaceChildren(make(''));
+  $('l1').setAttribute('aria-pressed',l===1);$('l2').setAttribute('aria-pressed',l===2);
+  render();
+}
+// A second tap is needed to throw away a game in progress.
+function guard(button,action){
+  if(!moves.length||status['']||newArmed===button.id){newArmed=0;reset();action();return}
+  reset();newArmed=button.id;button.dataset.label=button.textContent;button.textContent='Tap again to restart';
+}
+function reset(){
+  if(newArmed){const b=$(newArmed);b.textContent=b.dataset.label;newArmed=0}
+}
+$('l1').onclick=e=>guard(e.target,()=>{start(1);send()});
+$('l2').onclick=e=>guard(e.target,()=>{start(2);send()});
+$('new').onclick=e=>guard(e.target,()=>{start(level);send()});
+$('undo').onclick=()=>{
+  reset();clearTimeout(timer);
+  if(moves.length)unapply();
+  if(isCpu()&&turn()==='O'&&moves.length)unapply();
+  render();
+};
+function saved(){try{return JSON.parse(localStorage.getItem(KEY))}catch(e){return null}}
+function restore(){const g=saved();mode=g?.mode||'local';$('mode').value=mode;start(g?.level===2?2:1,g?.moves||[])}
+$('mode').onchange=e=>{
+  const was=mode,next=e.target.value;
+  reset();clearTimeout(timer);
+  if(was==='online'){leave();restore()}
+  mode=next;e.target.value=next;$('online').hidden=next!=='online';
+  render();
+};
+$('host').onclick=()=>online();
+$('join').onclick=()=>{const c=$('code').value.trim().toUpperCase();if(c)online(c);else note('Type the room code first.')};
+$('zoom').onclick=()=>{const on=$('board').classList.toggle('zoom');$('zoom').setAttribute('aria-pressed',on)};
+
+restore();
+const room=new URLSearchParams(location.search).get('room');
+if(room){mode='online';$('mode').value=mode;$('online').hidden=false;online(room.toUpperCase().slice(0,5))}
+</script>
+</body>
+</html>
